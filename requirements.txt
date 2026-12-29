@@ -1,0 +1,3 @@
+# CamBench uses Python stdlib only at runtime (zero external dependencies).
+# Optional for packaging single-file CamBench.exe:
+# pyinstaller>=6.0

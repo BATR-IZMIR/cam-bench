@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CamBench — TwinCAT 3 Electronic Cam Designer</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar (WireBench Precision Rail) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M3 18H6.5C10 18 10 6 14 6H16.5C19 6 19 18 21 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="6.5" cy="18" r="2" fill="#3b82f6"/>
+            <circle cx="14" cy="6" r="2" fill="#38bdf8"/>
+            <circle cx="21" cy="18" r="2" fill="#22c55e"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">CamBench</span>
+          <span class="brand-ver">v1.0</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <div class="nav-group">
+          <div class="nav-group-head">
+            <span class="nav-group-label">CAM TABLES</span>
+            <button class="icon-btn" id="btnAddTable" title="Yeni Cam Tablosu Ekle (+)">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div id="tableList" class="table-list"></div>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">HAZIR ŞABLONLAR</div>
+          <div id="templateList" class="template-list"></div>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="footer-btn" id="btnLoadProject" title="Proje dosyası (.cambench.json) aç">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2.5 4.5H6.5L8 6H13.5V12.5H2.5V4.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+          <span>Aç</span>
+        </button>
+        <button class="footer-btn" id="btnSaveProject" title="Projeyi JSON olarak kaydet">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 2.5H11L13.5 5V13.5H3V2.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M5.5 2.5V6H10.5V2.5M5.5 13.5V9.5H10.5V13.5" stroke="currentColor" stroke-width="1.2"/></svg>
+          <span>Kaydet</span>
+        </button>
+        <button class="footer-btn icon-only" id="btnToggleTheme" title="Koyu / Açık Tema">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8V3.2M8 12.8V14.2M1.8 8H3.2M12.8 8H14.2M3.6 3.6L4.6 4.6M11.4 11.4L12.4 12.4M12.4 3.6L11.4 4.6M4.6 11.4L3.6 12.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <input type="file" id="fileProjectInput" accept=".json,.cambench.json" hidden />
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Top Control Bar (WireBench conn-bar) -->
+      <header class="conn-bar">
+        <div class="bar-group">
+          <div class="field-inline">
+            <label>Tablo</label>
+            <input type="text" id="inpTableName" class="input input-name" spellcheck="false" />
+          </div>
+          <div class="field-inline">
+            <label>ID</label>
+            <input type="number" id="inpTableId" class="input input-xs" min="1" max="999" step="1" />
+          </div>
+          <label class="check-inline" title="Periyodik (döngüsel) kam tablosu">
+            <input type="checkbox" id="chkPeriodic" />
+            <span>Periyodik</span>
+          </label>
+        </div>
+
+        <div class="bar-sep"></div>
+
+        <div class="bar-group">
+          <div class="field-inline" title="Master eksen hızı (fiziksel hız/ivme/jerk hesabı için)">
+            <label>Master v</label>
+            <input type="number" id="inpMasterVelo" class="input input-sm" step="10" min="0.1" />
+            <select id="selMasterUnit" class="select select-xs" title="Master Birimi">
+              <option value="°">°/s</option>
+              <option value="mm">mm/s</option>
+            </select>
+          </div>
+          <div class="field-inline" title="Slave eksen birimi">
+            <label>Slave</label>
+            <select id="selSlaveUnit" class="select select-xs">
+              <option value="mm">mm</option>
+              <option value="°">°</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="bar-sep"></div>
+
+        <div class="bar-group">
+          <div class="field-inline" title="Maksimum izin verilen slave hızı (0 = limitsiz)">
+            <label>V<sub>lim</sub></label>
+            <input type="number" id="inpVeloLimit" class="input input-sm" step="50" min="0" />
+          </div>
+          <div class="field-inline" title="Maksimum izin verilen slave ivmesi (0 = limitsiz)">
+            <label>A<sub>lim</sub></label>
+            <input type="number" id="inpAccLimit" class="input input-sm" step="500" min="0" />
+          </div>
+          <div class="field-inline" title="Maksimum izin verilen slave jerk (0 = limitsiz)">
+            <label>J<sub>lim</sub></label>
+            <input type="number" id="inpJerkLimit" class="input input-sm" step="1000" min="0" />
+          </div>
+        </div>
+
+        <div class="bar-spacer"></div>
+
+        <div class="bar-group">
+          <button class="btn" id="btnOpenCsvExport" title="CSV olarak dışa aktar">CSV</button>
+          <button class="btn btn-primary" id="btnOpenStExport" title="TwinCAT 3 ST / .TcGVL / .TcPOU dışa aktar">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 2.5V10.5M8 10.5L5 7.5M8 10.5L11 7.5M3 13H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>TwinCAT Export</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Stage -->
+      <div class="stage">
+        <!-- Upper Pane: KPI Strip + Synchronized Canvas Plots -->
+        <section class="panel charts-panel">
+          <div class="panel-head">
+            <div class="kpi-strip" id="kpiStrip">
+              <div class="kpi"><span class="kpi-lbl">Strok</span><span class="kpi-val" id="kpiStroke">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Max Hız</span><span class="kpi-val" id="kpiVelo">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Max İvme</span><span class="kpi-val" id="kpiAcc">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">RMS İvme</span><span class="kpi-val" id="kpiRmsAcc">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Max Jerk</span><span class="kpi-val" id="kpiJerk">—</span></div>
+              <div class="kpi-badge" id="kpiContinuity">C0/C1/C2</div>
+            </div>
+            <div class="chart-controls">
+              <div class="segmented" id="segLayout">
+                <button class="seg-btn active" data-layout="quad">4 Grafik (s/v/a/j)</button>
+                <button class="seg-btn" data-layout="dual">Pozisyon + İvme</button>
+              </div>
+              <div class="segmented" id="segUnits">
+                <button class="seg-btn active" data-mode="physical">Fiziksel</button>
+                <button class="seg-btn" data-mode="geometric">Geometrik (Y', Y'')</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-grid layout-quad" id="chartsGrid">
+            <div class="chart-cell" data-channel="s">
+              <div class="chart-tag">
+                <span class="tag-dot" style="background:var(--accent)"></span>
+                <span class="tag-name">Pozisyon (s)</span>
+                <span class="tag-hint">Sürükle: nokta taşı · Çift tık: nokta ekle</span>
+                <span class="tag-readout" id="readout-s"></span>
+              </div>
+              <div class="canvas-wrap"><canvas id="canvas-s"></canvas></div>
+            </div>
+            <div class="chart-cell" data-channel="v">
+              <div class="chart-tag">
+                <span class="tag-dot" style="background:var(--green)"></span>
+                <span class="tag-name">Hız (v)</span>
+                <span class="tag-readout" id="readout-v"></span>
+              </div>
+              <div class="canvas-wrap"><canvas id="canvas-v"></canvas></div>
+            </div>
+            <div class="chart-cell" data-channel="a">
+              <div class="chart-tag">
+                <span class="tag-dot" style="background:var(--amber)"></span>
+                <span class="tag-name">İvme (a)</span>
+                <span class="tag-readout" id="readout-a"></span>
+              </div>
+              <div class="canvas-wrap"><canvas id="canvas-a"></canvas></div>
+            </div>
+            <div class="chart-cell" data-channel="j">
+              <div class="chart-tag">
+                <span class="tag-dot" style="background:var(--cyan)"></span>
+                <span class="tag-name">Jerk (j)</span>
+                <span class="tag-readout" id="readout-j"></span>
+              </div>
+              <div class="canvas-wrap"><canvas id="canvas-j"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Lower Pane: Motion Function Points Editor -->
+        <section class="panel points-panel">
+          <div class="panel-head">
+            <div class="panel-title-wrap">
+              <span class="panel-title">Motion Function Noktaları</span>
+              <span class="panel-sub" id="pointCountSub">0 nokta</span>
+              <span class="continuity-warn" id="continuityBanner" hidden></span>
+            </div>
+            <div class="panel-actions">
+              <button class="btn btn-sm" id="btnAddPoint" title="Sona yeni nokta ekle">+ Nokta Ekle</button>
+              <button class="btn btn-sm" id="btnInsertMid" title="Seçili noktanın sonrasına orta nokta ekle">Orta Nokta Ekle</button>
+              <button class="btn btn-sm btn-danger" id="btnDeletePoint" title="Seçili noktayı sil">Seçiliyi Sil</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:42px">#</th>
+                  <th>MasterPos (X)</th>
+                  <th>SlavePos (Y)</th>
+                  <th title="Geometrik hız eğimi dy/dx (ör. senkron = 1.0)">SlaveVelo (Y')</th>
+                  <th title="Geometrik ivme d²y/dx² (Polynom5_MM / Polynom7_MM kullanır)">SlaveAcc (Y'')</th>
+                  <th title="Geometrik jerk d³y/dx³ (Polynom7_MM kullanır)">SlaveJerk (Y''')</th>
+                  <th style="width:225px">Hareket Kanunu (FunctionType)</th>
+                  <th style="width:145px">Nokta Tipi (PointType)</th>
+                  <th style="width:36px"></th>
+                </tr>
+              </thead>
+              <tbody id="pointsTbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Export Dialog (WireBench settings-dialog) -->
+  <dialog class="settings-dialog export-dialog" id="exportDialog">
+    <div class="dialog-head">
+      <span class="dialog-title">TwinCAT 3 &amp; CSV Dışa Aktarma</span>
+      <button class="btn btn-sm" id="btnCloseExport" type="button">&times;</button>
+    </div>
+    <div class="dialog-body export-body">
+      <div class="export-toolbar">
+        <div class="segmented" id="segExportKind">
+          <button class="seg-btn active" data-kind="motion_function">ST — MotionFunction (Analitik)</button>
+          <button class="seg-btn" data-kind="equidistant">ST — Equidistant (Tablo)</button>
+          <button class="seg-btn" data-kind="csv_equidistant">CSV — Örneklenmiş Eğri</button>
+          <button class="seg-btn" data-kind="csv_points">CSV — Ham Noktalar</button>
+        </div>
+        <div class="export-opts">
+          <label class="check-inline" id="wrapAllTables">
+            <input type="checkbox" id="chkExportAll" checked />
+            <span>Tüm Tabloları Dahil Et</span>
+          </label>
+          <div class="field-inline" id="wrapSamples" hidden>
+            <label>Nokta Sayısı</label>
+            <input type="number" id="inpExportSamples" class="input input-xs" value="360" min="16" max="2000" step="10" />
+          </div>
+          <div class="field-inline" id="wrapDelim" hidden>
+            <label>Ayıraç</label>
+            <select id="selExportDelim" class="select select-xs">
+              <option value=";">;</option>
+              <option value=",">,</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <textarea id="exportPreview" class="code-preview" readonly spellcheck="false"></textarea>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn" id="btnCopyExport" type="button">Panoya Kopyala</button>
+      <button class="btn" id="btnDownloadText" type="button">Dosya Olarak İndir</button>
+      <button class="btn btn-primary" id="btnDownloadTcZip" type="button">TwinCAT .TcGVL + .TcPOU (ZIP) İndir</button>
+    </div>
+  </dialog>
+
+  <!-- Toast feedback bar -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="./cam-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
