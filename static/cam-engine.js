@@ -1253,8 +1253,10 @@
 
   const MAIN_SYNC_SNIPPET = [
     "(* MAIN VAR: *)",
-    "fbCamSync   : FB_SyncCamTablesFromCsv;",
-    "bSyncCams   : BOOL;  (* TRUE yaptığında C:\\CamTables\\ klasöründeki tüm tabloları canlı yükler *)",
+    "fbCamSync     : FB_SyncCamTablesFromCsv;",
+    "bSyncCams     : BOOL;        (* TRUE yaptığında C:\\CamTables\\ klasöründeki tüm tabloları canlı yükler *)",
+    "bCamsSynced   : BOOL;        (* Eşitleme başarıyla tamamlandı *)",
+    "nSyncedCount  : UINT;        (* Yüklenen toplam kam tablosu sayısı *)",
     "",
     "(* MAIN Implementation: *)",
     "fbCamSync(",
@@ -1262,6 +1264,11 @@
     "    sNetId      := '',               (* Lokal IPC: '' | Ağdaki IPC'den kendi PC'ni okumak için PC AMS NetId *)",
     "    sFolderPath := 'C:\\CamTables\\'",
     ");",
+    "",
+    "IF fbCamSync.bDone THEN",
+    "    bCamsSynced  := TRUE;",
+    "    nSyncedCount := fbCamSync.nSyncedCount;",
+    "END_IF",
   ].join("\n");
 
   function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 360) {
