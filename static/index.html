@@ -297,6 +297,16 @@
             </div>
           </div>
         </div>
+        <div class="sync-action-row">
+          <div class="segmented" id="segSyncMode">
+            <button class="seg-btn active" data-syncmode="motion_function" type="button">MotionFunction (Analitik)</button>
+            <button class="seg-btn" data-syncmode="equidistant" type="button">Equidistant (Nokta Tablosu)</button>
+          </div>
+          <div class="field-inline" id="wrapSyncSamples" hidden>
+            <label>Nokta Sayısı</label>
+            <input type="number" id="inpSyncSamples" class="input input-xs" value="360" min="16" max="2048" step="10" />
+          </div>
+        </div>
         <div class="sync-action-row" id="syncDesktopRow" hidden>
           <input type="text" id="inpSyncFolder" class="input sync-path-inp" value="C:\CamTables" spellcheck="false" />
           <button class="btn" id="btnLoadDesktopSync" type="button" title="Klasördeki mevcut manifest.csv ve tabloları programa yükle">Klasörden Yükle</button>

@@ -911,11 +911,13 @@
     "    nManifestIdx    : UINT := 0;",
     "    aManTableId     : ARRAY[1..32] OF MC_CAM_ID;",
     "    aManPeriodic    : ARRAY[1..32] OF BOOL;",
+    "    aManTableType   : ARRAY[1..32] OF UDINT;        (* 22 = MotionFunction, 10 = Equidistant *)",
     "    aManFileName    : ARRAY[1..32] OF STRING(80);",
     "",
-    "    (* Points buffer for currently loading cam table — up to 256 points *)",
+    "    (* Buffers for currently loading cam table *)",
     "    nPointCount     : UDINT := 0;",
     "    aPoints         : ARRAY[1..256] OF MC_MotionFunctionPoint;",
+    "    aEquidistant    : ARRAY[1..2048, 1..2] OF LREAL;",
     "    nFuncId         : UDINT;",
     "    nPointTypeId    : UDINT;",
     "    i               : UINT;",
@@ -976,7 +978,7 @@
     "            END_IF",
     "        END_IF",
     "",
-    "    11: (* Read manifest.csv lines: TableID;Periodic;FileName;TableName *)",
+    "    11: (* Read manifest.csv lines: TableID;Periodic;TableType;FileName;TableName *)",
     "        fbFileGets(",
     "            sNetId   := sNetId,",
     "            hFile    := hFile,",
@@ -1006,6 +1008,7 @@
     "                    IF nSemiPos > 1 THEN",
     "                        nManifestCount := nManifestCount + 1;",
     "                        aManTableId[nManifestCount] := STRING_TO_UINT(LEFT(sWork, nSemiPos - 1));",
+    "                        aManTableType[nManifestCount] := 22; (* Default: MotionFunction *)",
     "                        sWork := DELETE(sWork, nSemiPos, 1);",
     "                        (* Col 2: Periodic (1/0) *)",
     "                        nSemiPos := FIND(sWork, ';');",
@@ -1013,10 +1016,22 @@
     "                            aManPeriodic[nManifestCount] := STRING_TO_INT(LEFT(sWork, nSemiPos - 1)) <> 0;",
     "                            sWork := DELETE(sWork, nSemiPos, 1);",
     "                        END_IF",
-    "                        (* Col 3: FileName *)",
+    "                        (* Col 3: TableType (10/22) OR legacy FileName *)",
     "                        nSemiPos := FIND(sWork, ';');",
     "                        IF nSemiPos > 1 THEN",
-    "                            aManFileName[nManifestCount] := LEFT(sWork, nSemiPos - 1);",
+    "                            sField := LEFT(sWork, nSemiPos - 1);",
+    "                            IF sField = '10' OR sField = '22' THEN",
+    "                                aManTableType[nManifestCount] := STRING_TO_UDINT(sField);",
+    "                                sWork := DELETE(sWork, nSemiPos, 1);",
+    "                                nSemiPos := FIND(sWork, ';');",
+    "                                IF nSemiPos > 1 THEN",
+    "                                    aManFileName[nManifestCount] := LEFT(sWork, nSemiPos - 1);",
+    "                                ELSE",
+    "                                    aManFileName[nManifestCount] := sWork;",
+    "                                END_IF",
+    "                            ELSE",
+    "                                aManFileName[nManifestCount] := sField;",
+    "                            END_IF",
     "                        ELSE",
     "                            aManFileName[nManifestCount] := sWork;",
     "                        END_IF",
@@ -1075,7 +1090,7 @@
     "            END_IF",
     "        END_IF",
     "",
-    "    22: (* Read cam_id_*.csv lines: PointIndex;FunctionTypeId;PointTypeId;RelIndexNext;MasterPos;SlavePos;SlaveVelo;SlaveAcc;SlaveJerk *)",
+    "    22: (* Read cam_id_*.csv lines — supports both MotionFunction (22) and Equidistant (10) *)",
     "        fbFileGets(sNetId := sNetId, hFile := hFile, bExecute := TRUE, tTimeout := DEFAULT_ADS_TIMEOUT);",
     "        IF NOT fbFileGets.bBusy THEN",
     "            fbFileGets(bExecute := FALSE);",
@@ -1092,66 +1107,79 @@
     "                    sLine := LEFT(sLine, LEN(sLine) - 1);",
     "                END_WHILE",
     "                nLineNo := nLineNo + 1;",
-    "                IF nLineNo > 1 AND LEN(sLine) > 0 AND nPointCount < 256 THEN",
+    "                IF nLineNo > 1 AND LEN(sLine) > 0 THEN",
     "                    sWork := sLine;",
-    "                    nPointCount := nPointCount + 1;",
-    "                    (* 1: PointIndex *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
-    "                    aPoints[nPointCount].PointIndex := STRING_TO_UDINT(sField);",
-    "                    (* 2: FunctionTypeId *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '15'; END_IF",
-    "                    nFuncId := STRING_TO_UDINT(sField);",
-    "                    CASE nFuncId OF",
-    "                        1:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM1;",
-    "                        3:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM3;",
-    "                        5:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5;",
-    "                        10:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SINUSLINIE;",
-    "                        11:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_MODSINUSLINIE;",
-    "                        12:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_BESTEHORN;",
-    "                        13:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_BESCHLTRAPEZ;",
-    "                        15:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
-    "                        24:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM7_MM;",
-    "                        40:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM3_VV;",
-    "                        101: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_NATURAL;",
-    "                        103: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_PERIODIC;",
-    "                    ELSE",
-    "                        aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
-    "                    END_CASE",
-    "                    (* 3: PointTypeId *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '8'; END_IF",
-    "                    nPointTypeId := STRING_TO_UDINT(sField);",
-    "                    CASE nPointTypeId OF",
-    "                        1: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_REST;",
-    "                        2: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_VELOCITY;",
-    "                        4: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_TURN;",
-    "                    ELSE",
-    "                        aPoints[nPointCount].PointType := MOTIONPOINTTYPE_MOTION;",
-    "                    END_CASE",
-    "                    (* 4: RelIndexNextPoint *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '1'; END_IF",
-    "                    aPoints[nPointCount].RelIndexNextPoint := STRING_TO_UDINT(sField);",
-    "                    (* 5: MasterPos *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
-    "                    aPoints[nPointCount].MasterPos := STRING_TO_LREAL(sField);",
-    "                    (* 6: SlavePos *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
-    "                    aPoints[nPointCount].SlavePos := STRING_TO_LREAL(sField);",
-    "                    (* 7: SlaveVelo *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
-    "                    aPoints[nPointCount].SlaveVelo := STRING_TO_LREAL(sField);",
-    "                    (* 8: SlaveAcc *)",
-    "                    nSemiPos := FIND(sWork, ';');",
-    "                    IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
-    "                    aPoints[nPointCount].SlaveAcc := STRING_TO_LREAL(sField);",
-    "                    (* 9: SlaveJerk *)",
-    "                    aPoints[nPointCount].SlaveJerk := STRING_TO_LREAL(sWork);",
+    "                    IF aManTableType[nManifestIdx] = 10 THEN",
+    "                        (* Equidistant: MasterPos;SlavePos *)",
+    "                        IF nPointCount < 2048 THEN",
+    "                            nSemiPos := FIND(sWork, ';');",
+    "                            IF nSemiPos > 1 THEN",
+    "                                nPointCount := nPointCount + 1;",
+    "                                aEquidistant[nPointCount, 1] := STRING_TO_LREAL(LEFT(sWork, nSemiPos - 1));",
+    "                                aEquidistant[nPointCount, 2] := STRING_TO_LREAL(DELETE(sWork, nSemiPos, 1));",
+    "                            END_IF",
+    "                        END_IF",
+    "                    ELSIF nPointCount < 256 THEN",
+    "                        (* MotionFunction: 9 columns *)",
+    "                        nPointCount := nPointCount + 1;",
+    "                        (* 1: PointIndex *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
+    "                        aPoints[nPointCount].PointIndex := STRING_TO_UDINT(sField);",
+    "                        (* 2: FunctionTypeId *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '15'; END_IF",
+    "                        nFuncId := STRING_TO_UDINT(sField);",
+    "                        CASE nFuncId OF",
+    "                            1:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM1;",
+    "                            3:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM3;",
+    "                            5:   aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5;",
+    "                            10:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SINUSLINIE;",
+    "                            11:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_MODSINUSLINIE;",
+    "                            12:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_BESTEHORN;",
+    "                            13:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_BESCHLTRAPEZ;",
+    "                            15:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
+    "                            24:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM7_MM;",
+    "                            40:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM3_VV;",
+    "                            101: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_NATURAL;",
+    "                            103: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_PERIODIC;",
+    "                        ELSE",
+    "                            aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
+    "                        END_CASE",
+    "                        (* 3: PointTypeId *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '8'; END_IF",
+    "                        nPointTypeId := STRING_TO_UDINT(sField);",
+    "                        CASE nPointTypeId OF",
+    "                            1: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_REST;",
+    "                            2: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_VELOCITY;",
+    "                            4: aPoints[nPointCount].PointType := MOTIONPOINTTYPE_TURN;",
+    "                        ELSE",
+    "                            aPoints[nPointCount].PointType := MOTIONPOINTTYPE_MOTION;",
+    "                        END_CASE",
+    "                        (* 4: RelIndexNextPoint *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '1'; END_IF",
+    "                        aPoints[nPointCount].RelIndexNextPoint := STRING_TO_UDINT(sField);",
+    "                        (* 5: MasterPos *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
+    "                        aPoints[nPointCount].MasterPos := STRING_TO_LREAL(sField);",
+    "                        (* 6: SlavePos *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
+    "                        aPoints[nPointCount].SlavePos := STRING_TO_LREAL(sField);",
+    "                        (* 7: SlaveVelo *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
+    "                        aPoints[nPointCount].SlaveVelo := STRING_TO_LREAL(sField);",
+    "                        (* 8: SlaveAcc *)",
+    "                        nSemiPos := FIND(sWork, ';');",
+    "                        IF nSemiPos > 1 THEN sField := LEFT(sWork, nSemiPos - 1); sWork := DELETE(sWork, nSemiPos, 1); ELSE sField := '0'; END_IF",
+    "                        aPoints[nPointCount].SlaveAcc := STRING_TO_LREAL(sField);",
+    "                        (* 9: SlaveJerk *)",
+    "                        aPoints[nPointCount].SlaveJerk := STRING_TO_LREAL(sWork);",
+    "                    END_IF",
     "                END_IF",
     "            END_IF",
     "        END_IF",
@@ -1166,11 +1194,19 @@
     "                sErrorMsg := CONCAT('Too few points in ', aManFileName[nManifestIdx]);",
     "                nState := 900;",
     "            ELSE",
-    "                stCamRef.pArray      := ADR(aPoints);",
-    "                stCamRef.ArraySize   := nPointCount * SIZEOF(MC_MotionFunctionPoint);",
-    "                stCamRef.TableType   := MC_TABLETYPE_MOTIONFUNCTION;",
-    "                stCamRef.NoOfRows    := nPointCount;",
-    "                stCamRef.NoOfColumns := 1;",
+    "                IF aManTableType[nManifestIdx] = 10 THEN",
+    "                    stCamRef.pArray      := ADR(aEquidistant);",
+    "                    stCamRef.ArraySize   := nPointCount * 2 * SIZEOF(LREAL);",
+    "                    stCamRef.TableType   := MC_TABLETYPE_EQUIDISTANT;",
+    "                    stCamRef.NoOfRows    := nPointCount;",
+    "                    stCamRef.NoOfColumns := 2;",
+    "                ELSE",
+    "                    stCamRef.pArray      := ADR(aPoints);",
+    "                    stCamRef.ArraySize   := nPointCount * SIZEOF(MC_MotionFunctionPoint);",
+    "                    stCamRef.TableType   := MC_TABLETYPE_MOTIONFUNCTION;",
+    "                    stCamRef.NoOfRows    := nPointCount;",
+    "                    stCamRef.NoOfColumns := 1;",
+    "                END_IF",
     "                fbCamSelect(Execute := FALSE, CamTable := stCamRef);",
     "                nState := 30;",
     "            END_IF",
@@ -1228,8 +1264,12 @@
     ");",
   ].join("\n");
 
-  function generateSyncBundle(tables) {
-    const manifestLines = ["TableID;Periodic;FileName;TableName"];
+  function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 360) {
+    if (mode !== "motion_function" && mode !== "equidistant") mode = "motion_function";
+    equidistantSamples = Math.max(16, Math.min(2048, Math.round(Number(equidistantSamples) || 360)));
+    const tableTypeCode = mode === "equidistant" ? 10 : 22;
+
+    const manifestLines = ["TableID;Periodic;TableType;FileName;TableName"];
     const files = {};
 
     tables.forEach((tbl, idx) => {
@@ -1240,30 +1280,40 @@
       const pts = normalizePoints(tbl.points || []);
       if (pts.length < 2) return;
 
-      manifestLines.push(`${camId};${periodic};${fname};${safeName}`);
+      manifestLines.push(`${camId};${periodic};${tableTypeCode};${fname};${safeName}`);
 
-      const ptLines = [
-        "PointIndex;FunctionTypeId;PointTypeId;RelIndexNext;MasterPos;SlavePos;SlaveVelo;SlaveAcc;SlaveJerk",
-      ];
-      pts.forEach((p, pI) => {
-        const ftId = (MOTION_FUNCTION_TYPES[p.functionType] || MOTION_FUNCTION_TYPES.MOTIONFUNCTYPE_POLYNOM5_MM).id;
-        const ptId = (MOTION_POINT_TYPES[p.pointType] || MOTION_POINT_TYPES.MOTIONPOINTTYPE_MOTION).id;
-        const relNext = pI < pts.length - 1 ? 1 : 0;
-        ptLines.push(
-          [
-            p.pointIndex,
-            ftId,
-            ptId,
-            relNext,
-            p.masterPos.toFixed(6),
-            p.slavePos.toFixed(6),
-            p.slaveVelo.toFixed(6),
-            p.slaveAcc.toFixed(6),
-            p.slaveJerk.toFixed(6),
-          ].join(";")
-        );
-      });
-      files[fname] = ptLines.join("\r\n") + "\r\n";
+      if (mode === "equidistant") {
+        const ev = evaluateCamTable(tbl, equidistantSamples);
+        if (!ev.ok) return;
+        const eqLines = ["MasterPos;SlavePos"];
+        for (let i = 0; i < ev.curves.x.length; i++) {
+          eqLines.push(`${ev.curves.x[i].toFixed(6)};${ev.curves.s[i].toFixed(6)}`);
+        }
+        files[fname] = eqLines.join("\r\n") + "\r\n";
+      } else {
+        const ptLines = [
+          "PointIndex;FunctionTypeId;PointTypeId;RelIndexNext;MasterPos;SlavePos;SlaveVelo;SlaveAcc;SlaveJerk",
+        ];
+        pts.forEach((p, pI) => {
+          const ftId = (MOTION_FUNCTION_TYPES[p.functionType] || MOTION_FUNCTION_TYPES.MOTIONFUNCTYPE_POLYNOM5_MM).id;
+          const ptId = (MOTION_POINT_TYPES[p.pointType] || MOTION_POINT_TYPES.MOTIONPOINTTYPE_MOTION).id;
+          const relNext = pI < pts.length - 1 ? 1 : 0;
+          ptLines.push(
+            [
+              p.pointIndex,
+              ftId,
+              ptId,
+              relNext,
+              p.masterPos.toFixed(6),
+              p.slavePos.toFixed(6),
+              p.slaveVelo.toFixed(6),
+              p.slaveAcc.toFixed(6),
+              p.slaveJerk.toFixed(6),
+            ].join(";")
+          );
+        });
+        files[fname] = ptLines.join("\r\n") + "\r\n";
+      }
     });
 
     files["manifest.csv"] = manifestLines.join("\r\n") + "\r\n";
@@ -1279,7 +1329,7 @@
       `  </POU>\n` +
       `</TcPlcObject>\n`;
 
-    const meta = { tables: {} };
+    const meta = { syncMode: mode, syncSamples: equidistantSamples, tables: {} };
     tables.forEach((tbl, idx) => {
       const camId = Math.max(1, Math.min(255, Math.round(Number(tbl.camTableId ?? idx + 1))));
       meta.tables[String(camId)] = {
@@ -1291,12 +1341,15 @@
         accLimit: Number(tbl.accLimit ?? 0),
         jerkLimit: Number(tbl.jerkLimit ?? 0),
         color: tbl.color || null,
+        sourcePoints: normalizePoints(tbl.points || []),
       };
     });
 
     return {
       files,
       meta,
+      mode,
+      equidistantSamples,
       fbDecl: FB_SYNC_DECL,
       fbBody: FB_SYNC_BODY,
       fbSt: FB_SYNC_DECL + "\n\n" + FB_SYNC_BODY + "\n",
@@ -1319,37 +1372,72 @@
       if (cols.length < 3) continue;
       const camId = Math.max(1, Math.min(255, parseInt(cols[0], 10) || 0));
       const periodic = parseInt(cols[1], 10) !== 0;
-      const fname = cols[2].trim();
-      const rawName = (cols[3] || `CamTable${camId}`).trim();
-      const csvText = filesMap[fname];
-      if (!csvText) continue;
 
-      const ptLines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const points = [];
-      for (let r = 1; r < ptLines.length; r++) {
-        const p = ptLines[r].split(";");
-        if (p.length < 9) continue;
-        const ftId = parseInt(p[1], 10);
-        const ptId = parseInt(p[2], 10);
-        const masterPos = parseFloat(p[4]);
-        const slavePos = parseFloat(p[5]);
-        const slaveVelo = parseFloat(p[6]);
-        const slaveAcc = parseFloat(p[7]);
-        const slaveJerk = parseFloat(p[8]);
-        if (!Number.isFinite(masterPos) || !Number.isFinite(slavePos)) continue;
-        points.push({
-          masterPos,
-          slavePos,
-          slaveVelo: Number.isFinite(slaveVelo) ? slaveVelo : 0,
-          slaveAcc: Number.isFinite(slaveAcc) ? slaveAcc : 0,
-          slaveJerk: Number.isFinite(slaveJerk) ? slaveJerk : 0,
-          functionType: ftById[ftId] || "MOTIONFUNCTYPE_POLYNOM5_MM",
-          pointType: ptById[ptId] || "MOTIONPOINTTYPE_MOTION",
-        });
+      // Support both new 5-col (TableID;Periodic;TableType;FileName;TableName) and legacy 4-col
+      let tableType = 22;
+      let fname = "";
+      let rawName = `CamTable${camId}`;
+      if (cols[2].trim() === "10" || cols[2].trim() === "22") {
+        tableType = parseInt(cols[2].trim(), 10);
+        fname = (cols[3] || "").trim();
+        rawName = (cols[4] || rawName).trim();
+      } else {
+        fname = cols[2].trim();
+        rawName = (cols[3] || rawName).trim();
+      }
+
+      const m = (metaObj && metaObj.tables && metaObj.tables[String(camId)]) || {};
+      let points = [];
+
+      // If Equidistant CSV was synced, prefer lossless sourcePoints from .cambench-meta.json if present
+      if (tableType === 10 && Array.isArray(m.sourcePoints) && m.sourcePoints.length >= 2) {
+        points = m.sourcePoints.map((sp) => ({
+          masterPos: Number(sp.masterPos ?? 0),
+          slavePos: Number(sp.slavePos ?? 0),
+          slaveVelo: Number(sp.slaveVelo ?? 0),
+          slaveAcc: Number(sp.slaveAcc ?? 0),
+          slaveJerk: Number(sp.slaveJerk ?? 0),
+          functionType: MOTION_FUNCTION_TYPES[sp.functionType] ? sp.functionType : "MOTIONFUNCTYPE_POLYNOM5_MM",
+          pointType: MOTION_POINT_TYPES[sp.pointType] ? sp.pointType : "MOTIONPOINTTYPE_MOTION",
+        }));
+      } else {
+        const csvText = filesMap[fname];
+        if (!csvText) continue;
+        const ptLines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        for (let r = 1; r < ptLines.length; r++) {
+          const p = ptLines[r].split(";");
+          if (tableType === 10 && p.length >= 2) {
+            const masterPos = parseFloat(p[0]);
+            const slavePos = parseFloat(p[1]);
+            if (Number.isFinite(masterPos) && Number.isFinite(slavePos)) {
+              points.push({
+                masterPos, slavePos, slaveVelo: 0, slaveAcc: 0, slaveJerk: 0,
+                functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_MOTION",
+              });
+            }
+          } else if (p.length >= 9) {
+            const ftId = parseInt(p[1], 10);
+            const ptId = parseInt(p[2], 10);
+            const masterPos = parseFloat(p[4]);
+            const slavePos = parseFloat(p[5]);
+            const slaveVelo = parseFloat(p[6]);
+            const slaveAcc = parseFloat(p[7]);
+            const slaveJerk = parseFloat(p[8]);
+            if (!Number.isFinite(masterPos) || !Number.isFinite(slavePos)) continue;
+            points.push({
+              masterPos,
+              slavePos,
+              slaveVelo: Number.isFinite(slaveVelo) ? slaveVelo : 0,
+              slaveAcc: Number.isFinite(slaveAcc) ? slaveAcc : 0,
+              slaveJerk: Number.isFinite(slaveJerk) ? slaveJerk : 0,
+              functionType: ftById[ftId] || "MOTIONFUNCTYPE_POLYNOM5_MM",
+              pointType: ptById[ptId] || "MOTIONPOINTTYPE_MOTION",
+            });
+          }
+        }
       }
       if (points.length < 2) continue;
 
-      const m = (metaObj && metaObj.tables && metaObj.tables[String(camId)]) || {};
       tables.push({
         name: m.name || rawName,
         camTableId: camId,
