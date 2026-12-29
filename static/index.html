@@ -118,6 +118,11 @@
         <div class="bar-spacer"></div>
 
         <div class="bar-group">
+          <button class="btn btn-sync" id="btnOpenCsvSync" title="C:\CamTables klasörü ile canlı CSV eşitleme rehberi">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8A5.5 5.5 0 0 1 4.1 11.9M2.5 8A5.5 5.5 0 0 1 11.9 4.1M13.5 2.5V5.5H10.5M2.5 13.5V10.5H5.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>CSV Eşitle</span>
+            <span class="sync-dot" id="syncStatusDot"></span>
+          </button>
           <button class="btn" id="btnOpenCsvExport" title="CSV olarak dışa aktar">CSV</button>
           <button class="btn btn-primary" id="btnOpenStExport" title="TwinCAT 3 ST / .TcGVL / .TcPOU dışa aktar">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 2.5V10.5M8 10.5L5 7.5M8 10.5L11 7.5M3 13H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -263,6 +268,81 @@
       <button class="btn" id="btnCopyExport" type="button">Panoya Kopyala</button>
       <button class="btn" id="btnDownloadText" type="button">Dosya Olarak İndir</button>
       <button class="btn btn-primary" id="btnDownloadTcZip" type="button">TwinCAT .TcGVL + .TcPOU (ZIP) İndir</button>
+    </div>
+  </dialog>
+
+  <!-- Live CSV Folder Sync Guide Dialog -->
+  <dialog class="settings-dialog sync-dialog" id="syncDialog">
+    <div class="dialog-head">
+      <div class="dialog-title-row">
+        <span class="dialog-title">Canlı CSV Eşitleme Rehberi (C:\CamTables)</span>
+        <span class="sync-mode-pill" id="syncModePill">Web / Klasör Bağlantısı</span>
+      </div>
+      <button class="btn btn-sm" id="btnCloseSync" type="button">&times;</button>
+    </div>
+    <div class="dialog-body sync-body">
+      <!-- Step 1: Folder Sync -->
+      <div class="guide-step">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <div class="step-info">
+            <div class="step-title">Tabloları <code>C:\CamTables</code> Klasörüne Eşitle</div>
+            <div class="step-desc" id="syncStep1Desc">
+              Tüm aktif kam tabloları <code>manifest.csv</code> + <code>cam_id_*.csv</code> olarak kaydedilir. Bir kere klasörü bağladıktan sonra her değişiklikte tek tıkla güncellenir.
+            </div>
+          </div>
+        </div>
+        <div class="sync-action-row" id="syncDesktopRow" hidden>
+          <input type="text" id="inpSyncFolder" class="input sync-path-inp" value="C:\CamTables" spellcheck="false" />
+          <button class="btn btn-primary" id="btnSyncDesktopNow" type="button">Klasöre Eşitle (Otomatik Oluştur)</button>
+        </div>
+        <div class="sync-action-row" id="syncWebRow">
+          <button class="btn" id="btnPickSyncDir" type="button">C:\CamTables Klasörünü Bağla</button>
+          <button class="btn btn-primary" id="btnSyncWebNow" type="button" disabled>Bağlı Klasöre Şimdi Eşitle</button>
+          <button class="btn" id="btnDownloadSyncZip" type="button" title="Klasör seçmeden ZIP indirip C:\CamTables içine çıkarın">Sync ZIP İndir</button>
+        </div>
+        <div class="sync-files-bar">
+          <span class="sync-status-txt" id="syncStatusTxt">Henüz eşitlenmedi</span>
+          <span class="sync-files-list" id="syncFilesList"></span>
+        </div>
+      </div>
+
+      <!-- Step 2: One-time PLC FB -->
+      <div class="guide-step">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <div class="step-info">
+            <div class="step-title">TwinCAT 3 PLC Projesine 1 Kere <code>FB_SyncCamTablesFromCsv</code> Ekle</div>
+            <div class="step-desc">
+              PLC <code>References</code> altında <code>Tc2_System</code> ve <code>Tc2_MC2_Camming</code> ekli olsun. Aşağıdaki <code>.TcPOU</code> dosyasını <b>sadece 1 kere</b> <code>POUs → Add → Existing Item...</code> ile ekle; bir daha yeni dosya import etmene gerek kalmaz.
+            </div>
+          </div>
+        </div>
+        <div class="sync-action-row">
+          <button class="btn btn-primary" id="btnDownloadSyncFb" type="button">FB_SyncCamTablesFromCsv.TcPOU İndir</button>
+          <button class="btn" id="btnCopySyncMain" type="button">MAIN Örneğini Kopyala</button>
+          <button class="btn" id="btnCopySyncFbSt" type="button">Tüm FB ST Kodunu Kopyala</button>
+        </div>
+        <textarea id="syncMainPreview" class="code-preview sync-code-box" readonly spellcheck="false"></textarea>
+      </div>
+
+      <!-- Step 3: Live Workflow -->
+      <div class="guide-step">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <div class="step-info">
+            <div class="step-title">Sürekli Kullanım (Import Yok · Download Yok · PLC RUN Modunda!)</div>
+            <div class="step-desc">
+              1) CamBench'te mevcut tabloyu düzenle veya yeni <code>CamTableID</code> ekle → <b>Şimdi Eşitle</b>'ye bas.<br/>
+              2) TwinCAT PLC'de <code>bSyncCams := TRUE</code> tetikle → <code>FB_SyncCamTablesFromCsv</code> klasördeki <code>manifest.csv</code> ve tüm <code>cam_id_*.csv</code> dosyalarını okuyup NC belleğine yükler (<code>bDone = TRUE</code>, <code>nSyncedCount</code>).<br/>
+              3) Uzak bir IPC (ör. <code>CP-5FE8AA</code>) kullanıyorsan <code>sNetId</code> girişine mühendislik PC'nin AMS NetId'sini yazman yeterli — IPC ağ üzerinden direkt senin PC'ndeki <code>C:\CamTables\</code> klasörünü okur!
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn" id="btnCloseSyncFoot" type="button">Kapat</button>
     </div>
   </dialog>
 

@@ -203,6 +203,41 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "csv": csv_text})
                 return
 
+            if path == "/api/sync/write":
+                folder_raw = str(body.get("folderPath") or r"C:\CamTables").strip()
+                files = body.get("files") or {}
+                if not folder_raw or not isinstance(files, dict) or not files:
+                    self._send_json({"ok": False, "error": "Geçersiz klasör veya dosya listesi."}, status=400)
+                    return
+                target_dir = Path(folder_raw).resolve()
+                target_dir.mkdir(parents=True, exist_ok=True)
+                written = []
+                for fname, content in files.items():
+                    safe_name = Path(str(fname)).name
+                    if not safe_name.lower().endswith(".csv"):
+                        continue
+                    (target_dir / safe_name).write_text(str(content), encoding="utf-8")
+                    written.append(safe_name)
+                # Remove stale cam_id_*.csv files not in the new sync batch
+                removed = []
+                keep_set = set(written)
+                for existing in target_dir.glob("cam_id_*.csv"):
+                    if existing.name not in keep_set:
+                        try:
+                            existing.unlink()
+                            removed.append(existing.name)
+                        except OSError:
+                            pass
+                self._send_json(
+                    {
+                        "ok": True,
+                        "folderPath": str(target_dir),
+                        "writtenFiles": sorted(written),
+                        "removedFiles": sorted(removed),
+                    }
+                )
+                return
+
             self._send_json({"ok": False, "error": f"Unknown endpoint: {path}"}, status=404)
         except Exception as exc:
             self._send_json({"ok": False, "error": str(exc)}, status=500)
