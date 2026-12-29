@@ -363,6 +363,15 @@ html, body {
 .btn-danger:hover { background: var(--red-soft); }
 .btn-sync { border-color: rgba(34, 197, 94, 0.4); color: var(--text-primary); }
 .btn-sync:hover { background: var(--green-soft); border-color: var(--green); }
+.sync-split { display: inline-flex; align-items: center; }
+.sync-split .sync-main { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+.sync-split .sync-gear {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0 7px;
+  color: var(--text-secondary);
+}
+.sync-split .sync-gear:hover { color: var(--text-primary); }
 .sync-dot {
   width: 7px;
   height: 7px;

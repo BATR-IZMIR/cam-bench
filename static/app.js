@@ -105,6 +105,11 @@ async function init() {
 
   // Heartbeat only when running inside local desktop server (127.0.0.1 / localhost)
   state.syncIsLocalhost = (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+  const savedSyncFolder = localStorage.getItem("cambench_sync_folder");
+  if (savedSyncFolder) $("inpSyncFolder").value = savedSyncFolder;
+  if (state.syncIsLocalhost && localStorage.getItem("cambench_sync_configured") === "1") {
+    $("syncStatusDot").classList.add("synced");
+  }
   if (state.syncIsLocalhost) {
     setInterval(() => {
       fetch("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
@@ -915,16 +920,36 @@ function openSyncDialog() {
   $("syncDialog").showModal();
 }
 
+async function quickCsvSync() {
+  if (state.syncIsLocalhost) {
+    if (localStorage.getItem("cambench_sync_configured") === "1") {
+      await syncToDesktopFolder();
+    } else {
+      openSyncDialog();
+    }
+    return;
+  }
+  if (state.syncDirHandle) {
+    await syncToWebDirectory();
+  } else {
+    openSyncDialog();
+  }
+}
+
 async function syncToDesktopFolder() {
   const folderPath = $("inpSyncFolder").value.trim() || "C:\\CamTables";
   const bundle = window.CamEngine.generateSyncBundle(state.tables);
+  const ids = state.tables.map((t) => t.camTableId).join(", ");
   try {
     const res = await apiJson("/api/sync/write", { folderPath, files: bundle.files });
+    localStorage.setItem("cambench_sync_folder", res.folderPath);
+    localStorage.setItem("cambench_sync_configured", "1");
+    $("inpSyncFolder").value = res.folderPath;
     $("syncStatusDot").classList.add("synced");
     const stEl = $("syncStatusTxt");
     stEl.className = "sync-status-txt ok";
     stEl.textContent = `Eşitlendi (${new Date().toLocaleTimeString()}): ${res.folderPath}`;
-    toast(`${res.writtenFiles.length} CSV dosyası ${res.folderPath} klasörüne eşitlendi.`);
+    toast(`Eşitlendi → ${res.folderPath} (${state.tables.length} tablo, ID: ${ids})`);
   } catch (err) {
     toast(`Eşitleme hatası: ${err.message}`, "err");
   }
@@ -962,11 +987,12 @@ async function syncToWebDirectory() {
         try { await state.syncDirHandle.removeEntry(name); } catch {}
       }
     }
+    const ids = state.tables.map((t) => t.camTableId).join(", ");
     $("syncStatusDot").classList.add("synced");
     const stEl = $("syncStatusTxt");
     stEl.className = "sync-status-txt ok";
     stEl.textContent = `Eşitlendi (${new Date().toLocaleTimeString()}): ${state.syncDirHandle.name}/`;
-    toast(`${keepNames.size} CSV dosyası ${state.syncDirHandle.name}/ klasörüne eşitlendi.`);
+    toast(`Eşitlendi → ${state.syncDirHandle.name}/ (${state.tables.length} tablo, ID: ${ids})`);
   } catch (err) {
     toast(`Klasöre yazma hatası: ${err.message}`, "err");
   }
@@ -1152,7 +1178,8 @@ function bindEvents() {
   };
 
   // Sync Guide dialog events
-  $("btnOpenCsvSync").onclick = openSyncDialog;
+  $("btnQuickCsvSync").onclick = quickCsvSync;
+  $("btnOpenCsvSyncSettings").onclick = openSyncDialog;
   $("btnCloseSync").onclick = () => $("syncDialog").close();
   $("btnCloseSyncFoot").onclick = () => $("syncDialog").close();
   $("btnSyncDesktopNow").onclick = syncToDesktopFolder;
