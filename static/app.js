@@ -15,6 +15,10 @@ const state = {
   hoverX: null,
   dragPointIdx: null,
   dragStartMetrics: null,
+  dragOriginPx: null,
+  dragMoved: false,
+  lastHitIdx: -1,
+  lastHitTime: 0,
   exportKind: "motion_function",
   exportContent: "",
   syncDirHandle: null,
@@ -785,6 +789,14 @@ function handleDragMove(clientX, clientY) {
   const sCanvas = $("canvas-s");
   const m = state.dragStartMetrics || state.plotMetrics["s"];
   if (!m || state.dragPointIdx === null) return;
+
+  // 5px drag deadzone so single/double clicks never jitter a point or rescale Y
+  if (!state.dragMoved && state.dragOriginPx) {
+    const dist = Math.hypot(clientX - state.dragOriginPx.x, clientY - state.dragOriginPx.y);
+    if (dist < 5) return;
+    state.dragMoved = true;
+  }
+
   const rect = sCanvas.getBoundingClientRect();
   const mx = clientX - rect.left;
   const my = clientY - rect.top;
@@ -853,7 +865,7 @@ function bindCanvasInteractions() {
     const t = activeTable();
 
     let hit = -1;
-    let bestD = 14;
+    let bestD = 18;
     t.points.forEach((pt, idx) => {
       const px = m.padL + ((pt.masterPos - m.xMin) / (m.xMax - m.xMin)) * m.pw;
       const py = m.padT + (1 - (pt.slavePos - m.yMin) / (m.yMax - m.yMin)) * m.ph;
@@ -864,11 +876,16 @@ function bindCanvasInteractions() {
       }
     });
 
+    state.lastHitIdx = hit;
+    state.lastHitTime = performance.now();
+
     if (hit >= 0) {
       e.preventDefault();
       state.selectedPointIdx = hit;
       state.dragPointIdx = hit;
       state.dragStartMetrics = { ...m };
+      state.dragOriginPx = { x: e.clientX, y: e.clientY };
+      state.dragMoved = false;
       renderPointsTable();
       drawAllCharts();
     }
@@ -876,10 +893,15 @@ function bindCanvasInteractions() {
 
   window.addEventListener("mouseup", () => {
     if (state.dragPointIdx !== null) {
+      const didMove = state.dragMoved;
       state.dragPointIdx = null;
       state.dragStartMetrics = null;
-      renderPointsTable();
-      evaluateAllAndDraw();
+      state.dragOriginPx = null;
+      state.dragMoved = false;
+      if (didMove) {
+        renderPointsTable();
+        evaluateAllAndDraw();
+      }
     }
   });
 
@@ -895,7 +917,7 @@ function bindCanvasInteractions() {
 
     // Check if double-clicking on an existing control point -> delete it
     let hit = -1;
-    let bestD = 14;
+    let bestD = 18;
     t.points.forEach((pt, idx) => {
       const px = m.padL + ((pt.masterPos - m.xMin) / (m.xMax - m.xMin)) * m.pw;
       const py = m.padT + (1 - (pt.slavePos - m.yMin) / (m.yMax - m.yMin)) * m.ph;
@@ -906,7 +928,12 @@ function bindCanvasInteractions() {
       }
     });
 
+    if (hit < 0 && state.lastHitIdx >= 0 && state.lastHitIdx < t.points.length && (performance.now() - state.lastHitTime) < 500) {
+      hit = state.lastHitIdx;
+    }
+
     if (hit >= 0) {
+      state.lastHitIdx = -1;
       if (t.points.length <= 2) {
         toast("En az 2 nokta kalmalıdır.", "err");
         return;
