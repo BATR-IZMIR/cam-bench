@@ -17,6 +17,10 @@ const state = {
   dragStartMetrics: null,
   exportKind: "motion_function",
   exportContent: "",
+  syncDirHandle: null,
+  syncIsLocalhost: false,
+  syncMode: "motion_function",
+  syncSamples: 360,
   plotMetrics: {},     // { channel: { padL, padR, padT, padB, pw, ph, xMin, xMax, yMin, yMax } }
 };
 
@@ -88,24 +92,41 @@ async function init() {
     templates: window.CamEngine.getTemplates(),
   };
 
-  // Start with Pick & Place template
+  // Start with default Pick & Place template, then auto-load C:\CamTables if present
   const firstTpl = state.meta.templates[0];
   state.tables = [cloneTable(firstTpl.table, 1)];
   state.tables[0].visible = false;
   state.activeIdx = 0;
 
+  state.syncIsLocalhost = (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+  const savedSyncFolder = localStorage.getItem("cambench_sync_folder");
+  if (savedSyncFolder) $("inpSyncFolder").value = savedSyncFolder;
+  const savedSyncMode = localStorage.getItem("cambench_sync_mode");
+  if (savedSyncMode === "equidistant" || savedSyncMode === "motion_function") state.syncMode = savedSyncMode;
+  const savedSyncSamples = parseInt(localStorage.getItem("cambench_sync_samples") || "360", 10);
+  if (Number.isFinite(savedSyncSamples) && savedSyncSamples >= 16) state.syncSamples = savedSyncSamples;
+
   bindEvents();
   renderTemplates();
-  renderSidebarTables();
-  syncToolbarFromTable();
-  renderPointsTable();
-  evaluateAllAndDraw();
 
-  // Heartbeat only when running inside local desktop server (127.0.0.1 / localhost)
-  if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+  // Auto-detect & load existing C:\CamTables on desktop startup
+  let loadedFromFolder = false;
+  if (state.syncIsLocalhost) {
+    loadedFromFolder = await loadFromDesktopFolder(true);
+    if (!loadedFromFolder && localStorage.getItem("cambench_sync_configured") === "1") {
+      // Folder was deleted or emptied since last run — reset configured flag
+      localStorage.removeItem("cambench_sync_configured");
+    }
     setInterval(() => {
       fetch("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
     }, 4000);
+  }
+
+  if (!loadedFromFolder) {
+    renderSidebarTables();
+    syncToolbarFromTable();
+    renderPointsTable();
+    evaluateAllAndDraw();
   }
 }
 
@@ -890,6 +911,221 @@ function bindCanvasInteractions() {
   });
 }
 
+function currentSyncBundle() {
+  return window.CamEngine.generateSyncBundle(state.tables, state.syncMode, state.syncSamples);
+}
+
+function updateSyncModeUi() {
+  $("segSyncMode").querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.syncmode === state.syncMode);
+  });
+  $("wrapSyncSamples").hidden = state.syncMode !== "equidistant";
+  $("inpSyncSamples").value = state.syncSamples;
+}
+
+function openSyncDialog() {
+  updateSyncModeUi();
+  const bundle = currentSyncBundle();
+  $("syncMainPreview").value = bundle.mainSnippet;
+  const fnames = Object.keys(bundle.files).sort();
+  const modeLbl = state.syncMode === "equidistant" ? `Equidistant (${state.syncSamples} pt)` : "MotionFunction";
+  $("syncFilesList").textContent = `[${modeLbl}] Dosyalar (${fnames.length}): ${fnames.join(", ")}`;
+
+  if (state.syncIsLocalhost) {
+    $("syncModePill").textContent = "Masaüstü Modu (Direkt Disk)";
+    $("syncDesktopRow").hidden = false;
+    $("syncWebRow").hidden = true;
+  } else {
+    const hasFsApi = typeof window.showDirectoryPicker === "function";
+    $("syncModePill").textContent = hasFsApi ? "Web — File System Access" : "Web — ZIP Fallback";
+    $("syncDesktopRow").hidden = true;
+    $("syncWebRow").hidden = false;
+    $("btnPickSyncDir").hidden = !hasFsApi;
+    $("btnLoadWebSync").hidden = !hasFsApi;
+    $("btnLoadWebSync").disabled = !state.syncDirHandle;
+    $("btnSyncWebNow").hidden = !hasFsApi;
+    $("btnSyncWebNow").disabled = !state.syncDirHandle;
+  }
+  $("syncDialog").showModal();
+}
+
+async function quickCsvSync() {
+  if (state.syncIsLocalhost) {
+    if (localStorage.getItem("cambench_sync_configured") === "1") {
+      await syncToDesktopFolder();
+    } else {
+      openSyncDialog();
+    }
+    return;
+  }
+  if (state.syncDirHandle) {
+    await syncToWebDirectory();
+  } else {
+    openSyncDialog();
+  }
+}
+
+async function loadFromDesktopFolder(silentIfMissing = false) {
+  const folderPath = $("inpSyncFolder").value.trim() || "C:\\CamTables";
+  try {
+    const res = await apiJson("/api/sync/load", { folderPath });
+    if (!res.hasManifest) {
+      if (!silentIfMissing) toast(`${res.folderPath} içinde geçerli manifest.csv bulunamadı.`, "err");
+      return false;
+    }
+    const parsed = window.CamEngine.parseSyncCsvFiles(res.files, res.meta);
+    if (!parsed.length) {
+      if (!silentIfMissing) toast(`${res.folderPath} klasöründe geçerli kam tablosu bulunamadı.`, "err");
+      return false;
+    }
+    if (res.meta && (res.meta.syncMode === "equidistant" || res.meta.syncMode === "motion_function")) {
+      state.syncMode = res.meta.syncMode;
+      localStorage.setItem("cambench_sync_mode", state.syncMode);
+    }
+    if (res.meta && Number.isFinite(Number(res.meta.syncSamples))) {
+      state.syncSamples = Math.max(16, Math.min(2048, Number(res.meta.syncSamples)));
+      localStorage.setItem("cambench_sync_samples", String(state.syncSamples));
+    }
+    state.tables = [];
+    state.tables = parsed.map((t, i) => cloneTable(t, t.camTableId || i + 1));
+    state.activeIdx = 0;
+    state.selectedPointIdx = 0;
+    localStorage.setItem("cambench_sync_folder", res.folderPath);
+    localStorage.setItem("cambench_sync_configured", "1");
+    $("inpSyncFolder").value = res.folderPath;
+    $("syncStatusDot").classList.add("synced");
+    const ids = state.tables.map((t) => t.camTableId).join(", ");
+    const stEl = $("syncStatusTxt");
+    stEl.className = "sync-status-txt ok";
+    stEl.textContent = `Yüklendi: ${res.folderPath} (${state.tables.length} tablo)`;
+    renderSidebarTables();
+    syncToolbarFromTable();
+    renderPointsTable();
+    evaluateAllAndDraw();
+    toast(`${res.folderPath} klasöründen ${state.tables.length} tablo yüklendi (ID: ${ids})`);
+    return true;
+  } catch (err) {
+    if (!silentIfMissing) toast(`Yükleme hatası: ${err.message}`, "err");
+    return false;
+  }
+}
+
+async function syncToDesktopFolder() {
+  const folderPath = $("inpSyncFolder").value.trim() || "C:\\CamTables";
+  const bundle = currentSyncBundle();
+  const ids = state.tables.map((t) => t.camTableId).join(", ");
+  const modeTag = state.syncMode === "equidistant" ? `Equidistant ${state.syncSamples}pt` : "MotionFunction";
+  try {
+    const res = await apiJson("/api/sync/write", { folderPath, files: bundle.files, meta: bundle.meta });
+    localStorage.setItem("cambench_sync_folder", res.folderPath);
+    localStorage.setItem("cambench_sync_configured", "1");
+    localStorage.setItem("cambench_sync_mode", state.syncMode);
+    localStorage.setItem("cambench_sync_samples", String(state.syncSamples));
+    $("inpSyncFolder").value = res.folderPath;
+    $("syncStatusDot").classList.add("synced");
+    const stEl = $("syncStatusTxt");
+    stEl.className = "sync-status-txt ok";
+    stEl.textContent = `Eşitlendi (${new Date().toLocaleTimeString()}): ${res.folderPath} [${modeTag}]`;
+    toast(`Eşitlendi → ${res.folderPath} [${modeTag}] (${state.tables.length} tablo, ID: ${ids})`);
+  } catch (err) {
+    toast(`Eşitleme hatası: ${err.message}`, "err");
+  }
+}
+
+async function loadFromWebDirectory(silentIfMissing = false) {
+  if (!state.syncDirHandle) return false;
+  try {
+    const filesMap = {};
+    let metaObj = null;
+    for await (const [name, handle] of state.syncDirHandle.entries()) {
+      if (handle.kind !== "file") continue;
+      if (name === "manifest.csv" || /^cam_id_\d+\.csv$/i.test(name)) {
+        const f = await handle.getFile();
+        filesMap[name] = await f.text();
+      } else if (name === ".cambench-meta.json") {
+        try {
+          const f = await handle.getFile();
+          metaObj = JSON.parse(await f.text());
+        } catch {}
+      }
+    }
+    const parsed = window.CamEngine.parseSyncCsvFiles(filesMap, metaObj);
+    if (!parsed.length) {
+      if (!silentIfMissing) toast(`${state.syncDirHandle.name}/ içinde geçerli kam tablosu bulunamadı.`, "err");
+      return false;
+    }
+    state.tables = [];
+    state.tables = parsed.map((t, i) => cloneTable(t, t.camTableId || i + 1));
+    state.activeIdx = 0;
+    state.selectedPointIdx = 0;
+    $("syncStatusDot").classList.add("synced");
+    const ids = state.tables.map((t) => t.camTableId).join(", ");
+    renderSidebarTables();
+    syncToolbarFromTable();
+    renderPointsTable();
+    evaluateAllAndDraw();
+    toast(`${state.syncDirHandle.name}/ klasöründen ${state.tables.length} tablo yüklendi (ID: ${ids})`);
+    return true;
+  } catch (err) {
+    if (!silentIfMissing) toast(`Okuma hatası: ${err.message}`, "err");
+    return false;
+  }
+}
+
+async function pickWebSyncDir() {
+  try {
+    state.syncDirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+    $("btnSyncWebNow").disabled = false;
+    $("btnLoadWebSync").disabled = false;
+    $("syncStatusTxt").textContent = `Bağlı klasör: ${state.syncDirHandle.name} (hazır)`;
+    const hadExisting = await loadFromWebDirectory(true);
+    if (!hadExisting) {
+      await syncToWebDirectory();
+    }
+  } catch (err) {
+    if (err && err.name !== "AbortError") toast(err.message, "err");
+  }
+}
+
+async function syncToWebDirectory() {
+  if (!state.syncDirHandle) {
+    await pickWebSyncDir();
+    return;
+  }
+  const bundle = currentSyncBundle();
+  const modeTag = state.syncMode === "equidistant" ? `Equidistant ${state.syncSamples}pt` : "MotionFunction";
+  try {
+    // Write manifest.csv and cam_id_*.csv directly into linked folder
+    const keepNames = new Set(Object.keys(bundle.files));
+    for (const [fname, content] of Object.entries(bundle.files)) {
+      const fh = await state.syncDirHandle.getFileHandle(fname, { create: true });
+      const wr = await fh.createWritable();
+      await wr.write(content);
+      await wr.close();
+    }
+    if (bundle.meta) {
+      const mh = await state.syncDirHandle.getFileHandle(".cambench-meta.json", { create: true });
+      const mw = await mh.createWritable();
+      await mw.write(JSON.stringify(bundle.meta, null, 2));
+      await mw.close();
+    }
+    // Remove stale cam_id_*.csv files
+    for await (const [name, handle] of state.syncDirHandle.entries()) {
+      if (handle.kind === "file" && /^cam_id_\d+\.csv$/i.test(name) && !keepNames.has(name)) {
+        try { await state.syncDirHandle.removeEntry(name); } catch {}
+      }
+    }
+    const ids = state.tables.map((t) => t.camTableId).join(", ");
+    $("syncStatusDot").classList.add("synced");
+    const stEl = $("syncStatusTxt");
+    stEl.className = "sync-status-txt ok";
+    stEl.textContent = `Eşitlendi (${new Date().toLocaleTimeString()}): ${state.syncDirHandle.name}/ [${modeTag}]`;
+    toast(`Eşitlendi → ${state.syncDirHandle.name}/ [${modeTag}] (${state.tables.length} tablo, ID: ${ids})`);
+  } catch (err) {
+    toast(`Klasöre yazma hatası: ${err.message}`, "err");
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Export Dialog (TwinCAT ST, .TcGVL/.TcPOU ZIP, CSV)
 // ---------------------------------------------------------------------------
@@ -1067,6 +1303,50 @@ function bindEvents() {
       toast(err.message, "err");
     }
     e.target.value = "";
+  };
+
+  // Sync Guide dialog events
+  $("segSyncMode").querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.onclick = () => {
+      state.syncMode = btn.dataset.syncmode;
+      localStorage.setItem("cambench_sync_mode", state.syncMode);
+      updateSyncModeUi();
+      const bundle = currentSyncBundle();
+      const fnames = Object.keys(bundle.files).sort();
+      const modeLbl = state.syncMode === "equidistant" ? `Equidistant (${state.syncSamples} pt)` : "MotionFunction";
+      $("syncFilesList").textContent = `[${modeLbl}] Dosyalar (${fnames.length}): ${fnames.join(", ")}`;
+    };
+  });
+  $("inpSyncSamples").oninput = () => {
+    const n = parseInt($("inpSyncSamples").value, 10);
+    if (Number.isFinite(n) && n >= 16) {
+      state.syncSamples = Math.min(2048, n);
+      localStorage.setItem("cambench_sync_samples", String(state.syncSamples));
+    }
+  };
+  $("btnQuickCsvSync").onclick = quickCsvSync;
+  $("btnOpenCsvSyncSettings").onclick = openSyncDialog;
+  $("btnCloseSync").onclick = () => $("syncDialog").close();
+  $("btnCloseSyncFoot").onclick = () => $("syncDialog").close();
+  $("btnLoadDesktopSync").onclick = () => loadFromDesktopFolder(false);
+  $("btnSyncDesktopNow").onclick = syncToDesktopFolder;
+  $("btnPickSyncDir").onclick = pickWebSyncDir;
+  $("btnLoadWebSync").onclick = () => loadFromWebDirectory(false);
+  $("btnSyncWebNow").onclick = syncToWebDirectory;
+  $("btnDownloadSyncZip").onclick = () => {
+    const bundle = currentSyncBundle();
+    downloadBlob(window.CamEngine.buildZipBlob(bundle.files), "CamTables_Sync.zip");
+    toast("CamTables_Sync.zip indirildi — C:\\CamTables içine çıkarın.");
+  };
+  $("btnDownloadSyncFb").onclick = () => {
+    const bundle = currentSyncBundle();
+    downloadBlob(new Blob([bundle.fbPouXml], { type: "application/xml;charset=utf-8" }), "FB_SyncCamTablesFromCsv.TcPOU");
+    toast("FB_SyncCamTablesFromCsv.TcPOU indirildi.");
+  };
+  $("btnCopySyncMain").onclick = async () => {
+    const bundle = currentSyncBundle();
+    await navigator.clipboard.writeText(bundle.mainSnippet);
+    toast("MAIN örnek kodu panoya kopyalandı.");
   };
 
   // Export dialog events
