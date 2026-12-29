@@ -891,9 +891,38 @@ function bindCanvasInteractions() {
     const my = e.clientY - rect.top;
     if (mx < m.padL || mx > m.padL + m.pw) return;
 
+    const t = activeTable();
+
+    // Check if double-clicking on an existing control point -> delete it
+    let hit = -1;
+    let bestD = 14;
+    t.points.forEach((pt, idx) => {
+      const px = m.padL + ((pt.masterPos - m.xMin) / (m.xMax - m.xMin)) * m.pw;
+      const py = m.padT + (1 - (pt.slavePos - m.yMin) / (m.yMax - m.yMin)) * m.ph;
+      const d = Math.hypot(px - mx, py - my);
+      if (d < bestD) {
+        bestD = d;
+        hit = idx;
+      }
+    });
+
+    if (hit >= 0) {
+      if (t.points.length <= 2) {
+        toast("En az 2 nokta kalmalıdır.", "err");
+        return;
+      }
+      const removed = t.points[hit];
+      t.points.splice(hit, 1);
+      state.selectedPointIdx = Math.min(hit, t.points.length - 1);
+      renderPointsTable();
+      evaluateAllAndDraw();
+      toast(`Nokta silindi (X=${removed.masterPos}, Y=${removed.slavePos})`);
+      return;
+    }
+
+    // Otherwise double-click on empty space -> insert a new point
     const newX = Math.round((m.xMin + ((mx - m.padL) / m.pw) * (m.xMax - m.xMin)) * 2) / 2;
     const newY = Math.round((m.yMin + (1 - (my - m.padT) / m.ph) * (m.yMax - m.yMin)) * 2) / 2;
-    const t = activeTable();
     t.points.push({
       masterPos: newX,
       slavePos: newY,
