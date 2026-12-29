@@ -1279,14 +1279,92 @@
       `  </POU>\n` +
       `</TcPlcObject>\n`;
 
+    const meta = { tables: {} };
+    tables.forEach((tbl, idx) => {
+      const camId = Math.max(1, Math.min(255, Math.round(Number(tbl.camTableId ?? idx + 1))));
+      meta.tables[String(camId)] = {
+        name: tbl.name || `Cam${camId}`,
+        masterUnit: tbl.masterUnit || "°",
+        slaveUnit: tbl.slaveUnit || "mm",
+        masterVelo: Number(tbl.masterVelo ?? 360),
+        veloLimit: Number(tbl.veloLimit ?? 0),
+        accLimit: Number(tbl.accLimit ?? 0),
+        jerkLimit: Number(tbl.jerkLimit ?? 0),
+        color: tbl.color || null,
+      };
+    });
+
     return {
       files,
+      meta,
       fbDecl: FB_SYNC_DECL,
       fbBody: FB_SYNC_BODY,
       fbSt: FB_SYNC_DECL + "\n\n" + FB_SYNC_BODY + "\n",
       fbPouXml,
       mainSnippet: MAIN_SYNC_SNIPPET,
     };
+  }
+
+  function parseSyncCsvFiles(filesMap, metaObj = null) {
+    if (!filesMap || typeof filesMap["manifest.csv"] !== "string") return [];
+    const ftById = {};
+    for (const [k, v] of Object.entries(MOTION_FUNCTION_TYPES)) ftById[v.id] = k;
+    const ptById = {};
+    for (const [k, v] of Object.entries(MOTION_POINT_TYPES)) ptById[v.id] = k;
+
+    const manLines = filesMap["manifest.csv"].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const tables = [];
+    for (let i = 1; i < manLines.length; i++) {
+      const cols = manLines[i].split(";");
+      if (cols.length < 3) continue;
+      const camId = Math.max(1, Math.min(255, parseInt(cols[0], 10) || 0));
+      const periodic = parseInt(cols[1], 10) !== 0;
+      const fname = cols[2].trim();
+      const rawName = (cols[3] || `CamTable${camId}`).trim();
+      const csvText = filesMap[fname];
+      if (!csvText) continue;
+
+      const ptLines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const points = [];
+      for (let r = 1; r < ptLines.length; r++) {
+        const p = ptLines[r].split(";");
+        if (p.length < 9) continue;
+        const ftId = parseInt(p[1], 10);
+        const ptId = parseInt(p[2], 10);
+        const masterPos = parseFloat(p[4]);
+        const slavePos = parseFloat(p[5]);
+        const slaveVelo = parseFloat(p[6]);
+        const slaveAcc = parseFloat(p[7]);
+        const slaveJerk = parseFloat(p[8]);
+        if (!Number.isFinite(masterPos) || !Number.isFinite(slavePos)) continue;
+        points.push({
+          masterPos,
+          slavePos,
+          slaveVelo: Number.isFinite(slaveVelo) ? slaveVelo : 0,
+          slaveAcc: Number.isFinite(slaveAcc) ? slaveAcc : 0,
+          slaveJerk: Number.isFinite(slaveJerk) ? slaveJerk : 0,
+          functionType: ftById[ftId] || "MOTIONFUNCTYPE_POLYNOM5_MM",
+          pointType: ptById[ptId] || "MOTIONPOINTTYPE_MOTION",
+        });
+      }
+      if (points.length < 2) continue;
+
+      const m = (metaObj && metaObj.tables && metaObj.tables[String(camId)]) || {};
+      tables.push({
+        name: m.name || rawName,
+        camTableId: camId,
+        periodic,
+        masterUnit: m.masterUnit || "°",
+        slaveUnit: m.slaveUnit || "mm",
+        masterVelo: Number.isFinite(Number(m.masterVelo)) && Number(m.masterVelo) > 0 ? Number(m.masterVelo) : 360.0,
+        veloLimit: Number.isFinite(Number(m.veloLimit)) ? Number(m.veloLimit) : 0,
+        accLimit: Number.isFinite(Number(m.accLimit)) ? Number(m.accLimit) : 0,
+        jerkLimit: Number.isFinite(Number(m.jerkLimit)) ? Number(m.jerkLimit) : 0,
+        color: m.color || null,
+        points,
+      });
+    }
+    return tables;
   }
 
   return {
@@ -1296,6 +1374,7 @@
     generateTwinCatSt,
     generateTwinCatXml,
     generateSyncBundle,
+    parseSyncCsvFiles,
     buildZipBlob,
     generateCsv,
     getTemplates,

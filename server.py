@@ -206,6 +206,7 @@ class CamBenchHandler(BaseHTTPRequestHandler):
             if path == "/api/sync/write":
                 folder_raw = str(body.get("folderPath") or r"C:\CamTables").strip()
                 files = body.get("files") or {}
+                meta_obj = body.get("meta")
                 if not folder_raw or not isinstance(files, dict) or not files:
                     self._send_json({"ok": False, "error": "Geçersiz klasör veya dosya listesi."}, status=400)
                     return
@@ -218,6 +219,10 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                         continue
                     (target_dir / safe_name).write_text(str(content), encoding="utf-8")
                     written.append(safe_name)
+                if isinstance(meta_obj, dict):
+                    (target_dir / ".cambench-meta.json").write_text(
+                        json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8"
+                    )
                 # Remove stale cam_id_*.csv files not in the new sync batch
                 removed = []
                 keep_set = set(written)
@@ -234,6 +239,49 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                         "folderPath": str(target_dir),
                         "writtenFiles": sorted(written),
                         "removedFiles": sorted(removed),
+                    }
+                )
+                return
+
+            if path == "/api/sync/load":
+                folder_raw = str(body.get("folderPath") or r"C:\CamTables").strip()
+                target_dir = Path(folder_raw).resolve()
+                manifest_path = target_dir / "manifest.csv"
+                if not target_dir.is_dir() or not manifest_path.is_file():
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "exists": target_dir.is_dir(),
+                            "hasManifest": manifest_path.is_file(),
+                            "folderPath": str(target_dir),
+                            "files": {},
+                            "meta": None,
+                        }
+                    )
+                    return
+                loaded_files: Dict[str, str] = {
+                    "manifest.csv": manifest_path.read_text(encoding="utf-8-sig", errors="replace")
+                }
+                for csv_file in sorted(target_dir.glob("cam_id_*.csv")):
+                    try:
+                        loaded_files[csv_file.name] = csv_file.read_text(encoding="utf-8-sig", errors="replace")
+                    except OSError:
+                        continue
+                meta_obj = None
+                meta_path = target_dir / ".cambench-meta.json"
+                if meta_path.is_file():
+                    try:
+                        meta_obj = json.loads(meta_path.read_text(encoding="utf-8"))
+                    except Exception:
+                        meta_obj = None
+                self._send_json(
+                    {
+                        "ok": True,
+                        "exists": True,
+                        "hasManifest": True,
+                        "folderPath": str(target_dir),
+                        "files": loaded_files,
+                        "meta": meta_obj,
                     }
                 )
                 return
