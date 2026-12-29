@@ -588,7 +588,7 @@ def evaluate_cam_table(
     if len(pts) < 2:
         return {
             "ok": False,
-            "error": "En az 2 kam noktası gereklidir.",
+            "error": "En az 2 cam noktası gereklidir.",
             "points": pts,
         }
 

@@ -975,7 +975,7 @@ async function loadFromDesktopFolder(silentIfMissing = false) {
     }
     const parsed = window.CamEngine.parseSyncCsvFiles(res.files, res.meta);
     if (!parsed.length) {
-      if (!silentIfMissing) toast(`${res.folderPath} klasöründe geçerli kam tablosu bulunamadı.`, "err");
+      if (!silentIfMissing) toast(`${res.folderPath} klasöründe geçerli cam tablosu bulunamadı.`, "err");
       return false;
     }
     if (res.meta && (res.meta.syncMode === "equidistant" || res.meta.syncMode === "motion_function")) {
@@ -1051,7 +1051,7 @@ async function loadFromWebDirectory(silentIfMissing = false) {
     }
     const parsed = window.CamEngine.parseSyncCsvFiles(filesMap, metaObj);
     if (!parsed.length) {
-      if (!silentIfMissing) toast(`${state.syncDirHandle.name}/ içinde geçerli kam tablosu bulunamadı.`, "err");
+      if (!silentIfMissing) toast(`${state.syncDirHandle.name}/ içinde geçerli cam tablosu bulunamadı.`, "err");
       return false;
     }
     state.tables = [];

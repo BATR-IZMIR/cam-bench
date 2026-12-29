@@ -357,7 +357,7 @@
     samples = Math.max(16, Math.min(4000, Math.round(samples)));
 
     if (pts.length < 2) {
-      return { ok: false, error: "En az 2 kam noktası gereklidir.", points: pts };
+      return { ok: false, error: "En az 2 cam noktası gereklidir.", points: pts };
     }
     for (let i = 0; i < pts.length - 1; i++) {
       if (pts[i + 1].masterPos <= pts[i].masterPos + 1e-9) {
@@ -1256,7 +1256,7 @@
     "fbCamSync     : FB_SyncCamTablesFromCsv;",
     "bSyncCams     : BOOL;        (* TRUE yaptığında C:\\CamTables\\ klasöründeki tüm tabloları canlı yükler *)",
     "bCamsSynced   : BOOL;        (* Eşitleme başarıyla tamamlandı *)",
-    "nSyncedCount  : UINT;        (* Yüklenen toplam kam tablosu sayısı *)",
+    "nSyncedCount  : UINT;        (* Yüklenen toplam cam tablosu sayısı *)",
     "",
     "(* MAIN Implementation: *)",
     "fbCamSync(",

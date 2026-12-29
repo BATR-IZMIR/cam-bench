@@ -1,6 +1,6 @@
 # CamBench
 
-Beckhoff TwinCAT 3 (`Tc2_MC2_Camming`) için **ücretsiz, kurulumsuz** elektronik kam (Cam Table) tasarım, analiz ve canlı eşitleme aracı — paralı TE1510 CAM Design Tool'a ihtiyaç duymadan **sınırsız sayıda** kam tablosu oluşturun, analiz edin ve doğrudan PLC'ye aktarın.
+Beckhoff TwinCAT 3 (`Tc2_MC2_Camming`) için **ücretsiz, kurulumsuz** elektronik cam (Cam Table) tasarım, analiz ve canlı eşitleme aracı — paralı TE1510 CAM Design Tool'a ihtiyaç duymadan **sınırsız sayıda** cam tablosu oluşturun, analiz edin ve doğrudan PLC'ye aktarın.
 
 - **Tarayıcıdan hemen aç (kurulumsuz):** https://batr-izmir.github.io/cam-bench/
 - **Masaüstü tek dosya `.exe` (Windows 10/11 x64):** [Releases](https://github.com/BATR-IZMIR/cam-bench/releases) sayfasından `CamBench.exe` indirip çift tıklayın.
@@ -9,7 +9,7 @@ Beckhoff TwinCAT 3 (`Tc2_MC2_Camming`) için **ücretsiz, kurulumsuz** elektroni
 
 ## Öne Çıkan Özellikler
 
-- **Sınırsız Kam Tablosu & Overlay Karşılaştırma:** Tek projede 1..255 arası istediğiniz kadar `CamTableID` oluşturun; yanındaki göz ikonuyla birden fazla slave eğrisini üst üste bindirip hizalayın.
+- **Sınırsız Cam Tablosu & Overlay Karşılaştırma:** Tek projede 1..255 arası istediğiniz kadar `CamTableID` oluşturun; yanındaki göz ikonuyla birden fazla slave eğrisini üst üste bindirip hizalayın.
 - **12 TwinCAT 3 / VDI 2143 Hareket Kanunu (1:1 Uyumlu):** `POLYNOM1`, `POLYNOM3`, `POLYNOM3_VV`, `POLYNOM5`, `POLYNOM5_MM` *(TwinCAT Automatic)*, `POLYNOM7_MM` *(Jerk kontrollü)*, `SINUSLINIE`, `MODSINUSLINIE`, `BESTEHORN`, `BESCHLTRAPEZ`, `SPLINE_NATURAL`, `SPLINE_PERIODIC`.
 - **Tam Dinamik Kontrol & 4 Senkronize Grafik (60 FPS):** Her nokta için `MasterPos`, `SlavePos`, `SlaveVelo (Y')`, `SlaveAcc (Y'')`, `SlaveJerk (Y''')` girişi; canlı Pozisyon ($s$), Hız ($v$), İvme ($a$) ve Jerk ($j$) grafikleri; grafik üzerinden nokta sürükle-bırak ve çift tıkla nokta ekleme.
 - **Fiziksel Limit & C0/C1/C2 Süreklilik Denetimi:** Master hızını ($v_m$) ve motor limitlerini (`Vlim`, `Alim`, `Jlim`) girin; limit aşımları ve hız/ivme sıçramaları anında işaretlenir.
@@ -19,7 +19,7 @@ Beckhoff TwinCAT 3 (`Tc2_MC2_Camming`) için **ücretsiz, kurulumsuz** elektroni
 
 ## Canlı CSV Klasör Eşitleme (`C:\CamTables` ↔ TwinCAT 3)
 
-Her kam değişikliğinde yeni dosya indirip PLC'ye import etme derdini ortadan kaldırır:
+Her cam değişikliğinde yeni dosya indirip PLC'ye import etme derdini ortadan kaldırır:
 
 ### 1. Tek Seferlik Kurulum
 1. CamBench üst barındaki **`CSV Eşitle`** *(veya yanındaki `⚙` ayarlar)* butonuna tıklayın.
