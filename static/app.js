@@ -1348,11 +1348,6 @@ function bindEvents() {
     await navigator.clipboard.writeText(bundle.mainSnippet);
     toast("MAIN örnek kodu panoya kopyalandı.");
   };
-  $("btnCopySyncFbSt").onclick = async () => {
-    const bundle = currentSyncBundle();
-    await navigator.clipboard.writeText(bundle.fbSt);
-    toast("FB_SyncCamTablesFromCsv ST kodu panoya kopyalandı.");
-  };
 
   // Export dialog events
   $("btnOpenStExport").onclick = () => openExportDialog("motion_function");

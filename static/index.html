@@ -309,14 +309,14 @@
         </div>
         <div class="sync-action-row" id="syncDesktopRow" hidden>
           <input type="text" id="inpSyncFolder" class="input sync-path-inp" value="C:\CamTables" spellcheck="false" />
-          <button class="btn" id="btnLoadDesktopSync" type="button" title="Klasördeki mevcut manifest.csv ve tabloları programa yükle">Klasörden Yükle</button>
-          <button class="btn btn-primary" id="btnSyncDesktopNow" type="button">Klasöre Eşitle (Otomatik Oluştur)</button>
+          <button class="btn" id="btnLoadDesktopSync" type="button" title="Klasördeki mevcut tabloları programa yükle">Klasörden Yükle</button>
+          <button class="btn btn-primary" id="btnSyncDesktopNow" type="button">Klasöre Eşitle</button>
         </div>
-        <div class="sync-action-row" id="syncWebRow">
+        <div class="sync-action-row" id="syncWebRow" hidden>
           <button class="btn" id="btnPickSyncDir" type="button">C:\CamTables Klasörünü Bağla</button>
           <button class="btn" id="btnLoadWebSync" type="button" disabled>Klasörden Yükle</button>
-          <button class="btn btn-primary" id="btnSyncWebNow" type="button" disabled>Bağlı Klasöre Şimdi Eşitle</button>
-          <button class="btn" id="btnDownloadSyncZip" type="button" title="Klasör seçmeden ZIP indirip C:\CamTables içine çıkarın">Sync ZIP İndir</button>
+          <button class="btn btn-primary" id="btnSyncWebNow" type="button" disabled>Şimdi Eşitle</button>
+          <button class="btn" id="btnDownloadSyncZip" type="button" title="Klasör bağlamadan ZIP indir">ZIP İndir</button>
         </div>
         <div class="sync-files-bar">
           <span class="sync-status-txt" id="syncStatusTxt">Henüz eşitlenmedi</span>
@@ -337,8 +337,7 @@
         </div>
         <div class="sync-action-row">
           <button class="btn btn-primary" id="btnDownloadSyncFb" type="button">FB_SyncCamTablesFromCsv.TcPOU İndir</button>
-          <button class="btn" id="btnCopySyncMain" type="button">MAIN Örneğini Kopyala</button>
-          <button class="btn" id="btnCopySyncFbSt" type="button">Tüm FB ST Kodunu Kopyala</button>
+          <button class="btn" id="btnCopySyncMain" type="button">MAIN Kodunu Kopyala</button>
         </div>
         <textarea id="syncMainPreview" class="code-preview sync-code-box" readonly spellcheck="false"></textarea>
       </div>
