@@ -884,6 +884,10 @@ html, body {
   .icon-btn.sidebar-close-btn {
     display: inline-flex;
   }
+  /* Hide local CSV folder sync on tablet & mobile (unsupported on touch devices) */
+  .sync-split {
+    display: none;
+  }
   .sidebar {
     position: fixed;
     top: 0;
