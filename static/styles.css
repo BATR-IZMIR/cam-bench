@@ -776,15 +776,23 @@ html, body {
   gap: 8px;
 }
 
-/* Toasts */
+/* Toasts (top-layer popover so toasts stay visible above <dialog> modals) */
 .toast-container {
   position: fixed;
-  right: 14px;
-  bottom: 14px;
+  inset: auto 14px 14px auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 6px;
   z-index: 9999;
+  pointer-events: none;
+}
+.toast-container:not(:popover-open) {
+  display: none;
 }
 .toast {
   background: var(--bg-elevated);
@@ -794,6 +802,7 @@ html, body {
   border-radius: var(--radius-sm);
   font-size: 12px;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
 }
 .toast.ok { border-left: 3px solid var(--green); }
 .toast.err { border-left: 3px solid var(--red); }

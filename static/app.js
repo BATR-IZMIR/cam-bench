@@ -49,11 +49,28 @@ let evalRaf = 0;
 const $ = (id) => document.getElementById(id);
 
 function toast(msg, kind = "ok") {
+  const container = $("toastContainer");
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
   el.textContent = msg;
-  $("toastContainer").appendChild(el);
-  setTimeout(() => el.remove(), 3400);
+  container.appendChild(el);
+
+  // Promote toast container to the top of the browser Top Layer (above open <dialog> modals)
+  if (typeof container.showPopover === "function") {
+    try {
+      if (container.matches(":popover-open")) container.hidePopover();
+      container.showPopover();
+    } catch {}
+  }
+
+  setTimeout(() => {
+    el.remove();
+    if (container.childElementCount === 0 && typeof container.hidePopover === "function") {
+      try {
+        if (container.matches(":popover-open")) container.hidePopover();
+      } catch {}
+    }
+  }, 3400);
 }
 
 async function apiJson(url, payload = null) {
@@ -247,6 +264,9 @@ function promoteRestOnlyLawsForPoint(tbl, idx) {
       sp.functionType = pt.pointType === "MOTIONPOINTTYPE_VELOCITY"
         ? "MOTIONFUNCTYPE_POLYNOM3_VV"
         : "MOTIONFUNCTYPE_POLYNOM5_MM";
+      promoted = true;
+    } else if (sp.functionType === "MOTIONFUNCTYPE_POLYNOM3_VV" && pt.pointType === "MOTIONPOINTTYPE_TURN") {
+      sp.functionType = "MOTIONFUNCTYPE_POLYNOM5_MM";
       promoted = true;
     }
   };
@@ -651,8 +671,13 @@ function renderPointsTable() {
       const inp = document.createElement("input");
       inp.type = "number";
       inp.step = nf.step;
-      inp.className = `cell-num ${nf.key.startsWith("slave") && nf.key !== "slavePos" ? (nf.editable ? "active-bc" : "unused-bc") : ""}`;
-      inp.value = Number(pt[nf.key] ?? 0);
+      const isDeriv = nf.key === "slaveVelo" || nf.key === "slaveAcc" || nf.key === "slaveJerk";
+      const usedByLaw =
+        (nf.key === "slaveVelo" && usesVelo) ||
+        (nf.key === "slaveAcc" && usesAcc) ||
+        (nf.key === "slaveJerk" && usesJerk);
+      inp.className = `cell-num ${isDeriv ? (nf.editable ? "active-bc" : "unused-bc") : ""}`;
+      inp.value = isDeriv && !usedByLaw ? 0 : Number(pt[nf.key] ?? 0);
       inp.disabled = !nf.editable;
       if (!nf.editable && nf.reason) inp.title = nf.reason;
 
@@ -752,6 +777,17 @@ function renderPointsTable() {
       evaluateAllAndDraw();
       if (promoted) {
         toast("Hareket kanunu seçili nokta tipine göre Motion-Motion olarak güncellendi.");
+      } else if (pt.pointType !== "MOTIONPOINTTYPE_REST") {
+        const ftDefsLocal = state.meta.functionTypes;
+        const pPrev = idx > 0 ? ftDefsLocal[t.points[idx - 1].functionType] : null;
+        const pCurr = idx < t.points.length - 1 ? ftDefsLocal[pt.functionType] : null;
+        const anyBoundaryAware = Boolean(
+          (pPrev && (pPrev.uses_velo || pPrev.uses_acc)) ||
+          (pCurr && (pCurr.uses_velo || pCurr.uses_acc))
+        );
+        if (!anyBoundaryAware) {
+          toast("Bitişik sabit VDI/Spline kanunları sınır hız/ivme kullanmaz; etki için Polynom 5 (Motion-Motion) seçiniz.");
+        }
       }
     };
     tdPt.appendChild(selPt);
