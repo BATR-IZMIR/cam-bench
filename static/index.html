@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CamBench — TwinCAT 3 Electronic Cam Designer</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=1.2.6" />
+  <link rel="stylesheet" href="./styles.css?v=1.3.0-resp" />
 </head>
 <body>
   <div class="app-shell">
+    <!-- Mobile/Tablet Sidebar Backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
     <!-- Left Sidebar -->
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="brand-mark">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -24,6 +27,7 @@
           <span class="brand-name">CamBench</span>
           <span class="brand-ver">v1.2</span>
         </div>
+        <button class="icon-btn sidebar-close-btn" id="btnCloseSidebar" type="button" title="Menüyü kapat">&times;</button>
       </div>
 
       <nav class="nav">
@@ -63,7 +67,10 @@
     <main class="workspace">
       <!-- Top Control Bar -->
       <header class="conn-bar">
-        <div class="bar-group">
+        <div class="bar-group bar-group-nav">
+          <button class="btn btn-icon mobile-menu-btn" id="btnMobileMenu" type="button" title="Cam Tabloları ve Şablonlar">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M2.5 4H13.5M2.5 8H13.5M2.5 12H13.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
           <button class="btn btn-icon" id="btnUndo" title="Geri Al (Ctrl+Z)" disabled>
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M6 4L2.5 7.5L6 11M3 7.5H10.2C12.1 7.5 13.5 8.9 13.5 10.8C13.5 11.7 13.1 12.5 12.5 13" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -74,7 +81,7 @@
 
         <div class="bar-sep"></div>
 
-        <div class="bar-group">
+        <div class="bar-group bar-group-ident">
           <div class="field-inline">
             <label>Tablo</label>
             <input type="text" id="inpTableName" class="input input-name" spellcheck="false" />
@@ -128,7 +135,7 @@
 
         <div class="bar-spacer"></div>
 
-        <div class="bar-group">
+        <div class="bar-group bar-group-actions">
           <div class="sync-split">
             <button class="btn btn-sync sync-main" id="btnQuickCsvSync" title="Hedef klasöre CSV tablolarını eşitle">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8A5.5 5.5 0 0 1 4.1 11.9M2.5 8A5.5 5.5 0 0 1 11.9 4.1M13.5 2.5V5.5H10.5M2.5 13.5V10.5H5.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -365,7 +372,7 @@
   <!-- Toast feedback bar (top-layer popover so toasts always appear above open modals) -->
   <div class="toast-container" id="toastContainer" popover="manual" aria-live="polite"></div>
 
-  <script src="./cam-engine.js?v=1.2.6"></script>
-  <script src="./app.js?v=1.2.6"></script>
+  <script src="./cam-engine.js?v=1.3.0-resp"></script>
+  <script src="./app.js?v=1.3.0-resp"></script>
 </body>
 </html>

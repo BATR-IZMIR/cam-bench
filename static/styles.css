@@ -129,6 +129,15 @@ html, body {
 .brand-text { display: flex; align-items: baseline; gap: 6px; }
 .brand-name { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
 .brand-ver { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+.sidebar-close-btn { display: none; margin-left: auto; font-size: 16px; line-height: 1; }
+.mobile-menu-btn { display: none; }
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.52);
+  z-index: 890;
+  backdrop-filter: blur(1px);
+}
 
 .nav {
   flex: 1;
@@ -811,3 +820,284 @@ html, body {
 }
 .toast.ok { border-left: 3px solid var(--green); }
 .toast.err { border-left: 3px solid var(--red); }
+
+/* ============================================================================
+   Responsive Breakpoints — Laptop, Tablet & Mobile Phone
+   ============================================================================ */
+
+/* Hide mobile-only drawer controls on desktop */
+.btn.mobile-menu-btn,
+.icon-btn.sidebar-close-btn {
+  display: none;
+}
+
+/* Compact Desktop / Standard 1440px Laptop (<= 1520px): keep toolbar & KPI on single crisp row */
+@media (max-width: 1520px) {
+  .conn-bar {
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .bar-group {
+    gap: 6px;
+  }
+  .input-name {
+    width: 112px;
+  }
+  .input-sm {
+    width: 58px;
+  }
+  .input-xs {
+    width: 44px;
+  }
+  .kpi-strip {
+    gap: 10px;
+  }
+}
+
+/* Narrow Laptop (<= 1320px): allow clean 2-row toolbar wrap */
+@media (max-width: 1320px) {
+  .conn-bar {
+    height: auto;
+    min-height: 46px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    column-gap: 8px;
+    overflow-x: visible;
+  }
+  .bar-sep { display: none; }
+  .bar-spacer { display: none; }
+  .bar-group-actions { margin-left: auto; }
+}
+
+/* Tablet & Compact Landscape (<= 1024px): slide-over sidebar drawer + scrollable stage */
+@media (max-width: 1024px) {
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+  .app-shell {
+    height: 100dvh;
+    width: 100vw;
+  }
+  .btn.mobile-menu-btn,
+  .icon-btn.sidebar-close-btn {
+    display: inline-flex;
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(276px, 84vw);
+    z-index: 900;
+    transform: translateX(-100%);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .workspace {
+    width: 100%;
+    height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .conn-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .stage {
+    flex: none;
+    overflow: visible;
+    padding: 8px;
+    gap: 10px;
+  }
+  .charts-panel {
+    flex: none;
+  }
+  .charts-grid.layout-quad {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 220px;
+    grid-template-rows: none;
+  }
+  .charts-grid.layout-dual {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 230px;
+    grid-template-rows: none;
+  }
+  .points-panel {
+    flex: none;
+  }
+  .table-scroll {
+    max-height: 360px;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .data-table {
+    min-width: 760px;
+  }
+  .data-table th:first-child,
+  .data-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    background: var(--bg-panel);
+  }
+  .data-table th:first-child {
+    z-index: 4;
+    background: var(--bg-elevated);
+  }
+}
+
+/* Mobile Phone (<= 720px): 1-column full-width charts, touch-friendly inputs & modals */
+@media (max-width: 720px) {
+  .conn-bar {
+    position: static;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .bar-group {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .bar-group-nav {
+    order: 1;
+  }
+  .bar-group-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  .bar-group-ident {
+    order: 3;
+    width: 100%;
+  }
+  .bar-group-ident .field-inline:first-child {
+    flex: 1;
+    min-width: 130px;
+  }
+  .bar-group-ident .input-name {
+    width: 100%;
+    flex: 1;
+  }
+  .conn-bar > .bar-group:not(.bar-group-nav):not(.bar-group-actions):not(.bar-group-ident) {
+    order: 4;
+  }
+  .input, .select, .btn {
+    height: 32px;
+    font-size: 12.5px;
+  }
+  .btn-icon {
+    width: 32px;
+  }
+  .btn-sm {
+    height: 28px;
+  }
+  .input-sm {
+    width: 64px;
+  }
+  .input-xs {
+    width: 48px;
+  }
+  .panel-head {
+    padding: 8px;
+    gap: 8px;
+  }
+  .kpi-strip {
+    gap: 6px 12px;
+    width: 100%;
+  }
+  .chart-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .charts-grid.layout-quad,
+  .charts-grid.layout-dual {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 205px;
+    grid-template-rows: none;
+  }
+  .chart-tag {
+    height: 26px;
+    padding: 0 8px;
+  }
+  .tag-readout {
+    font-size: 10px;
+    max-width: 62%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .panel-title-wrap {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .panel-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .table-scroll {
+    max-height: 340px;
+  }
+  .cell-num, .cell-sel {
+    height: 30px;
+    font-size: 12.5px;
+  }
+
+  /* Responsive Dialogs */
+  .settings-dialog,
+  .sync-dialog,
+  .export-dialog {
+    width: 96vw;
+    max-width: 96vw;
+    max-height: 92dvh;
+  }
+  .sync-body,
+  .export-body {
+    padding: 10px;
+  }
+  .export-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .export-toolbar .segmented,
+  #segSyncMode {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .export-toolbar .seg-btn,
+  #segSyncMode .seg-btn {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+  .sync-path-inp {
+    min-width: 0;
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .code-preview {
+    height: 260px;
+    font-size: 11px;
+  }
+  .sync-code-box {
+    height: 165px;
+  }
+  .dialog-foot {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+  .dialog-foot .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  [popover].toast-container,
+  .toast-container {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    inset: auto 10px 10px 10px;
+  }
+}

@@ -497,11 +497,22 @@ function renderTemplates() {
   }
 }
 
+function openMobileSidebar() {
+  $("sidebar").classList.add("open");
+  $("sidebarBackdrop").hidden = false;
+}
+
+function closeMobileSidebar() {
+  $("sidebar").classList.remove("open");
+  $("sidebarBackdrop").hidden = true;
+}
+
 function selectTable(idx) {
   state.activeIdx = idx;
   state.selectedPointIdx = 0;
   state.viewX = null;
   $("btnResetZoom").hidden = true;
+  closeMobileSidebar();
   if (state.simRunning) {
     const t = activeTable();
     state.simX = t?.points?.[0]?.masterPos || 0;
@@ -1067,7 +1078,7 @@ function drawChannel(ch) {
     ctx.stroke();
   }
 
-  const xTicks = 6;
+  const xTicks = pw < 340 ? 4 : 6;
   const xSpan = xMax - xMin;
   const mUnit = act.masterUnit || "°";
   for (let i = 0; i <= xTicks; i++) {
@@ -1617,6 +1628,66 @@ function bindCanvasInteractions() {
     evaluateAllAndDraw();
     toast(`Nokta eklendi (X=${newX}, Y=${newY})`);
   });
+
+  // Touch support for tablets & phones (drag points on Position canvas)
+  sCanvas.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const m = state.plotMetrics["s"];
+    if (!m) return;
+    const touch = e.touches[0];
+    const rect = sCanvas.getBoundingClientRect();
+    const mx = touch.clientX - rect.left;
+    const my = touch.clientY - rect.top;
+    const t = activeTable();
+
+    let hit = -1;
+    let bestD = 26;
+    t.points.forEach((pt, idx) => {
+      const px = m.padL + ((pt.masterPos - m.xMin) / (m.xMax - m.xMin)) * m.pw;
+      const py = m.padT + (1 - (pt.slavePos - m.yMin) / (m.yMax - m.yMin)) * m.ph;
+      const d = Math.hypot(px - mx, py - my);
+      if (d < bestD) {
+        bestD = d;
+        hit = idx;
+      }
+    });
+
+    if (hit >= 0) {
+      e.preventDefault();
+      state.selectedPointIdx = hit;
+      state.dragPointIdx = hit;
+      state.dragStartMetrics = { ...m };
+      state.dragOriginPx = { x: touch.clientX, y: touch.clientY };
+      state.dragMoved = false;
+      state.dragPreSnap = captureSnapshot();
+      renderPointsTable();
+      drawAllCharts();
+    }
+  }, { passive: false });
+
+  sCanvas.addEventListener("touchmove", (e) => {
+    if (state.dragPointIdx === null || e.touches.length !== 1) return;
+    e.preventDefault();
+    const touch = e.touches[0];
+    handleDragMove(touch.clientX, touch.clientY, false);
+  }, { passive: false });
+
+  window.addEventListener("touchend", () => {
+    if (state.dragPointIdx !== null) {
+      const didMove = state.dragMoved;
+      const pre = state.dragPreSnap;
+      state.dragPointIdx = null;
+      state.dragStartMetrics = null;
+      state.dragOriginPx = null;
+      state.dragMoved = false;
+      state.dragPreSnap = null;
+      if (didMove) {
+        commitSnapshot(pre);
+        renderPointsTable();
+        evaluateAllAndDraw();
+      }
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1946,6 +2017,9 @@ function downloadBlob(blob, filename) {
 
 function bindEvents() {
   $("btnAddTable").onclick = addNewTable;
+  $("btnMobileMenu").onclick = openMobileSidebar;
+  $("btnCloseSidebar").onclick = closeMobileSidebar;
+  $("sidebarBackdrop").onclick = closeMobileSidebar;
   $("btnUndo").onclick = undo;
   $("btnRedo").onclick = redo;
   $("btnResetZoom").onclick = resetZoom;
@@ -2231,7 +2305,14 @@ function bindEvents() {
   };
 
   bindCanvasInteractions();
-  window.addEventListener("resize", drawAllCharts);
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 1024) closeMobileSidebar();
+    requestAnimationFrame(drawAllCharts);
+  });
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => requestAnimationFrame(drawAllCharts));
+    ro.observe($("chartsGrid"));
+  }
 }
 
 init().catch((err) => toast(err.message, "err"));
