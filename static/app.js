@@ -79,6 +79,29 @@ function fmtNum(v, dec = 2) {
   return Math.abs(v) >= 10000 ? v.toFixed(0) : v.toFixed(dec);
 }
 
+function computeNiceTicks(minVal, maxVal, targetCount = 5) {
+  const span = maxVal - minVal;
+  if (!Number.isFinite(span) || span <= 1e-12) return [minVal];
+  const roughStep = span / Math.max(2, targetCount - 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const norm = roughStep / mag;
+  let step;
+  if (norm <= 1.2) step = 1 * mag;
+  else if (norm <= 2.2) step = 2 * mag;
+  else if (norm <= 3.0) step = 2.5 * mag;
+  else if (norm <= 6.0) step = 5 * mag;
+  else step = 10 * mag;
+
+  const start = Math.ceil((minVal - 1e-9 * step) / step) * step;
+  const ticks = [];
+  for (let v = start; v <= maxVal + 1e-9 * step; v += step) {
+    const clean = Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(10));
+    ticks.push(clean);
+    if (ticks.length > 16) break;
+  }
+  return ticks.length ? ticks : [minVal, maxVal];
+}
+
 function fmtTick(v, span) {
   if (!Number.isFinite(v)) return "—";
   if (Math.abs(v) < 1e-12) return "0";
@@ -981,44 +1004,36 @@ function drawChannel(ch) {
   const txtCol = cssVar("--text-muted");
   ctx.font = '10.5px "Cascadia Code", Consolas, monospace';
 
-  const yTicks = 4;
   const ySpan = yMax - yMin;
-  const yTickPy = [];
+  const yTicksArr = computeNiceTicks(yMin, yMax, 5);
   ctx.lineWidth = 1;
-  for (let i = 0; i <= yTicks; i++) {
-    const val = yMin + (ySpan * i) / yTicks;
+  for (const val of yTicksArr) {
     const py = mapY(val);
-    yTickPy.push(py);
-    ctx.strokeStyle = gridCol;
+    const isZero = Math.abs(val) < 1e-12;
+    ctx.strokeStyle = isZero ? axisCol : gridCol;
     ctx.beginPath();
     ctx.moveTo(padL, py);
     ctx.lineTo(W - padR, py);
     ctx.stroke();
 
-    ctx.fillStyle = txtCol;
+    ctx.fillStyle = isZero ? cssVar("--text-secondary") : txtCol;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText(fmtTick(val, ySpan), padL - 6, py);
+    ctx.fillText(isZero ? "0" : fmtTick(val, ySpan), padL - 6, py);
   }
 
-  if (yMin < 0 && yMax > 0) {
+  if (yMin < 0 && yMax > 0 && !yTicksArr.some((v) => Math.abs(v) < 1e-12)) {
     const py0 = mapY(0);
     ctx.strokeStyle = axisCol;
     ctx.beginPath();
     ctx.moveTo(padL, py0);
     ctx.lineTo(W - padR, py0);
     ctx.stroke();
-
-    if (yTickPy.every((p) => Math.abs(p - py0) > 12)) {
-      ctx.fillStyle = cssVar("--text-secondary");
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText("0", padL - 6, py0);
-    }
   }
 
   const xTicks = 6;
   const xSpan = xMax - xMin;
+  const mUnit = act.masterUnit || "°";
   for (let i = 0; i <= xTicks; i++) {
     const val = xMin + (xSpan * i) / xTicks;
     const px = mapX(val);
@@ -1029,14 +1044,11 @@ function drawChannel(ch) {
     ctx.stroke();
 
     ctx.fillStyle = txtCol;
-    ctx.textAlign = "center";
+    ctx.textAlign = i === xTicks ? "right" : i === 0 ? "left" : "center";
     ctx.textBaseline = "top";
-    ctx.fillText(fmtTick(val, xSpan), px, H - padB + 5);
+    const lbl = fmtTick(val, xSpan) + (i === xTicks ? (mUnit === "°" ? "°" : ` ${mUnit}`) : "");
+    ctx.fillText(lbl, px, H - padB + 5);
   }
-  ctx.fillStyle = txtCol;
-  ctx.textAlign = "right";
-  ctx.textBaseline = "top";
-  ctx.fillText(`Master (${act.masterUnit || "°"})`, W - padR, H - padB + 5);
 
   // Clip plot region so zoomed curves stay strictly inside frame
   ctx.save();
