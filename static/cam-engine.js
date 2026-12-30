@@ -305,10 +305,155 @@
       slaveJerk: Number(pt.slaveJerk ?? 0),
       functionType: MOTION_FUNCTION_TYPES[pt.functionType] ? pt.functionType : "MOTIONFUNCTYPE_POLYNOM5_MM",
       pointType: MOTION_POINT_TYPES[pt.pointType] ? pt.pointType : "MOTIONPOINTTYPE_MOTION",
+      customVelo: Boolean(pt.customVelo),
+      customAcc: Boolean(pt.customAcc),
     }));
     cleaned.sort((a, b) => a.masterPos - b.masterPos);
     cleaned.forEach((p, idx) => (p.pointIndex = idx + 1));
     return cleaned;
+  }
+
+  /**
+   * Beckhoff TE1510-compatible automatic boundary derivative solver for PointType:
+   * - REST:     Y' = 0, Y'' = 0, Y''' = 0
+   * - VELOCITY: Y'' = 0, Y''' = 0; Y' tracks adjacent POLYNOM1 slope or 3-point parabolic slope (unless customVelo)
+   * - MOTION:   Y' and Y'' follow smooth C2 cubic spline derivatives (unless customVelo / customAcc)
+   * - TURN:     Y' = 0; Y'' solves C3 continuous-jerk reversal across the turning peak (unless customAcc)
+   */
+  function recomputePointDerivatives(table) {
+    const rawPts = table && Array.isArray(table.points) ? table.points : [];
+    const n = rawPts.length;
+    if (n === 0) return rawPts;
+
+    // Work in MasterPos order without mutating array order mid-typing
+    const ordered = rawPts
+      .map((p, origIdx) => ({ p, origIdx }))
+      .sort((a, b) => Number(a.p.masterPos ?? 0) - Number(b.p.masterPos ?? 0));
+    const pts = ordered.map((o) => o.p);
+
+    // Always enforce hard zero constraints first
+    for (const p of pts) {
+      if (p.pointType === "MOTIONPOINTTYPE_REST") {
+        p.slaveVelo = 0;
+        p.slaveAcc = 0;
+        p.slaveJerk = 0;
+      } else if (p.pointType === "MOTIONPOINTTYPE_TURN") {
+        p.slaveVelo = 0;
+      } else if (p.pointType === "MOTIONPOINTTYPE_VELOCITY") {
+        p.slaveAcc = 0;
+        p.slaveJerk = 0;
+      }
+    }
+
+    if (n < 2) return rawPts;
+    for (let i = 0; i < n - 1; i++) {
+      if (Number(pts[i + 1].masterPos) - Number(pts[i].masterPos) <= 1e-9) {
+        return rawPts;
+      }
+    }
+
+    const xs = pts.map((p) => Number(p.masterPos));
+    const ys = pts.map((p) => Number(p.slavePos));
+    const periodic = Boolean(table.periodic ?? true);
+    const closedY = periodic && n >= 3 && Math.abs(ys[n - 1] - ys[0]) < 1e-6;
+
+    // Precompute C2 cubic spline slopes & curvatures for MOTION points
+    const mSpline = computeCubicSplineSecondDerivs(xs, ys, closedY);
+    const vSpline = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) {
+      const dx = xs[i + 1] - xs[i];
+      const dy = ys[i + 1] - ys[i];
+      vSpline[i] = dy / dx - ((2 * mSpline[i] + mSpline[i + 1]) * dx) / 6;
+    }
+    {
+      const dxLast = xs[n - 1] - xs[n - 2];
+      const dyLast = ys[n - 1] - ys[n - 2];
+      vSpline[n - 1] = closedY
+        ? vSpline[0]
+        : dyLast / dxLast + ((mSpline[n - 2] + 2 * mSpline[n - 1]) * dxLast) / 6;
+    }
+
+    // Pass 1: VELOCITY and MOTION points
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      if (p.pointType === "MOTIONPOINTTYPE_VELOCITY") {
+        if (!p.customVelo) {
+          let v = 0;
+          const outLinear = i < n - 1 && p.functionType === "MOTIONFUNCTYPE_POLYNOM1";
+          const inLinear = i > 0 && pts[i - 1].functionType === "MOTIONFUNCTYPE_POLYNOM1";
+          const wrapInLinear = i === 0 && periodic && n >= 2 && pts[n - 2].functionType === "MOTIONFUNCTYPE_POLYNOM1";
+          if (outLinear) {
+            v = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]);
+          } else if (inLinear) {
+            v = (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1]);
+          } else if (wrapInLinear) {
+            v = (ys[n - 1] - ys[n - 2]) / (xs[n - 1] - xs[n - 2]);
+          } else if (i > 0 && i < n - 1) {
+            const h1 = xs[i] - xs[i - 1];
+            const h2 = xs[i + 1] - xs[i];
+            const d1 = (ys[i] - ys[i - 1]) / h1;
+            const d2 = (ys[i + 1] - ys[i]) / h2;
+            v = (h2 * d1 + h1 * d2) / (h1 + h2);
+          } else if (closedY) {
+            const h1 = xs[n - 1] - xs[n - 2];
+            const h2 = xs[1] - xs[0];
+            const d1 = (ys[n - 1] - ys[n - 2]) / h1;
+            const d2 = (ys[1] - ys[0]) / h2;
+            v = (h2 * d1 + h1 * d2) / (h1 + h2);
+          } else if (i === 0) {
+            v = (ys[1] - ys[0]) / (xs[1] - xs[0]);
+          } else {
+            v = (ys[n - 1] - ys[n - 2]) / (xs[n - 1] - xs[n - 2]);
+          }
+          p.slaveVelo = roundN(v, 6);
+        }
+      } else if (p.pointType === "MOTIONPOINTTYPE_MOTION") {
+        if (!p.customVelo) p.slaveVelo = roundN(vSpline[i], 6);
+        if (!p.customAcc) p.slaveAcc = roundN(mSpline[i], 6);
+      } else if (p.pointType === "MOTIONPOINTTYPE_TURN") {
+        if (!p.customAcc) p.slaveAcc = 0;
+      }
+    }
+
+    // Pass 2: TURN points (C3 continuous-jerk reversal acceleration across peak)
+    const hasAutoTurn = pts.some((p) => p.pointType === "MOTIONPOINTTYPE_TURN" && !p.customAcc);
+    if (hasAutoTurn) {
+      for (let iter = 0; iter < 4; iter++) {
+        for (let i = 0; i < n; i++) {
+          const p = pts[i];
+          if (p.pointType !== "MOTIONPOINTTYPE_TURN" || p.customAcc) continue;
+          let aTurn = 0;
+          if (i > 0 && i < n - 1) {
+            const dx1 = xs[i] - xs[i - 1], dy1 = ys[i] - ys[i - 1];
+            const dx2 = xs[i + 1] - xs[i], dy2 = ys[i + 1] - ys[i];
+            const vPrev = Number(pts[i - 1].slaveVelo) || 0, aPrev = Number(pts[i - 1].slaveAcc) || 0;
+            const vNext = Number(pts[i + 1].slaveVelo) || 0, aNext = Number(pts[i + 1].slaveAcc) || 0;
+            const rRight = (60 * dy2 - 24 * vNext * dx2 + 3 * aNext * dx2 * dx2) / (dx2 * dx2 * dx2);
+            const rLeft = (60 * dy1 - 24 * vPrev * dx1 - 3 * aPrev * dx1 * dx1) / (dx1 * dx1 * dx1);
+            aTurn = (rRight - rLeft) / (9 * (1 / dx1 + 1 / dx2));
+          } else if (closedY) {
+            const dx1 = xs[n - 1] - xs[n - 2], dy1 = ys[n - 1] - ys[n - 2];
+            const dx2 = xs[1] - xs[0], dy2 = ys[1] - ys[0];
+            const vPrev = Number(pts[n - 2].slaveVelo) || 0, aPrev = Number(pts[n - 2].slaveAcc) || 0;
+            const vNext = Number(pts[1].slaveVelo) || 0, aNext = Number(pts[1].slaveAcc) || 0;
+            const rRight = (60 * dy2 - 24 * vNext * dx2 + 3 * aNext * dx2 * dx2) / (dx2 * dx2 * dx2);
+            const rLeft = (60 * dy1 - 24 * vPrev * dx1 - 3 * aPrev * dx1 * dx1) / (dx1 * dx1 * dx1);
+            aTurn = (rRight - rLeft) / (9 * (1 / dx1 + 1 / dx2));
+          } else if (i === 0) {
+            const dx = xs[1] - xs[0], dy = ys[1] - ys[0];
+            const v1 = Number(pts[1].slaveVelo) || 0, a1 = Number(pts[1].slaveAcc) || 0;
+            aTurn = (20 * dy - 8 * v1 * dx + a1 * dx * dx) / (3 * dx * dx);
+          } else {
+            const dx = xs[n - 1] - xs[n - 2], dy = ys[n - 1] - ys[n - 2];
+            const v0 = Number(pts[n - 2].slaveVelo) || 0, a0 = Number(pts[n - 2].slaveAcc) || 0;
+            aTurn = (-20 * dy + 8 * v0 * dx + a0 * dx * dx) / (3 * dx * dx);
+          }
+          p.slaveAcc = roundN(aTurn, 6);
+        }
+      }
+    }
+
+    return rawPts;
   }
 
   const LAW_MAP = {
@@ -891,7 +1036,7 @@
             { masterPos: 0, slavePos: 0, slaveVelo: 0, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_REST" },
             { masterPos: 120, slavePos: 60, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_VELOCITY" },
             { masterPos: 260, slavePos: 200, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_VELOCITY" },
-            { masterPos: 340, slavePos: 240, slaveVelo: 0, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_TURN" },
+            { masterPos: 340, slavePos: 240, slaveVelo: 0, slaveAcc: -0.011058, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_TURN" },
             { masterPos: 560, slavePos: 0, slaveVelo: 0, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_REST" },
             { masterPos: 600, slavePos: 0, slaveVelo: 0, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_REST" },
           ],
@@ -907,7 +1052,7 @@
           points: [
             { masterPos: 0, slavePos: 0, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_VELOCITY" },
             { masterPos: 60, slavePos: 60, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_VELOCITY" },
-            { masterPos: 180, slavePos: 210, slaveVelo: 1.35, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_MOTION" },
+            { masterPos: 180, slavePos: 210, slaveVelo: 1.35, slaveAcc: 0, slaveJerk: 0, customVelo: true, customAcc: true, functionType: "MOTIONFUNCTYPE_POLYNOM5_MM", pointType: "MOTIONPOINTTYPE_MOTION" },
             { masterPos: 300, slavePos: 300, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_VELOCITY" },
             { masterPos: 360, slavePos: 360, slaveVelo: 1, slaveAcc: 0, slaveJerk: 0, functionType: "MOTIONFUNCTYPE_POLYNOM1", pointType: "MOTIONPOINTTYPE_VELOCITY" },
           ],
@@ -1489,15 +1634,24 @@
 
       // Prefer lossless sourcePoints from .cambench-meta.json (preserves Spline laws & Equidistant analytical definitions)
       if (Array.isArray(m.sourcePoints) && m.sourcePoints.length >= 2) {
-        points = m.sourcePoints.map((sp) => ({
-          masterPos: Number(sp.masterPos ?? 0),
-          slavePos: Number(sp.slavePos ?? 0),
-          slaveVelo: Number(sp.slaveVelo ?? 0),
-          slaveAcc: Number(sp.slaveAcc ?? 0),
-          slaveJerk: Number(sp.slaveJerk ?? 0),
-          functionType: MOTION_FUNCTION_TYPES[sp.functionType] ? sp.functionType : "MOTIONFUNCTYPE_POLYNOM5_MM",
-          pointType: MOTION_POINT_TYPES[sp.pointType] ? sp.pointType : "MOTIONPOINTTYPE_MOTION",
-        }));
+        points = m.sourcePoints.map((sp) => {
+          const ptType = MOTION_POINT_TYPES[sp.pointType] ? sp.pointType : "MOTIONPOINTTYPE_MOTION";
+          const sv = Number(sp.slaveVelo ?? 0);
+          const sa = Number(sp.slaveAcc ?? 0);
+          const hasExplicitV = typeof sp.customVelo === "boolean";
+          const hasExplicitA = typeof sp.customAcc === "boolean";
+          return {
+            masterPos: Number(sp.masterPos ?? 0),
+            slavePos: Number(sp.slavePos ?? 0),
+            slaveVelo: sv,
+            slaveAcc: sa,
+            slaveJerk: Number(sp.slaveJerk ?? 0),
+            functionType: MOTION_FUNCTION_TYPES[sp.functionType] ? sp.functionType : "MOTIONFUNCTYPE_POLYNOM5_MM",
+            pointType: ptType,
+            customVelo: hasExplicitV ? sp.customVelo : (ptType === "MOTIONPOINTTYPE_MOTION" && Math.abs(sv) > 1e-9),
+            customAcc: hasExplicitA ? sp.customAcc : ((ptType === "MOTIONPOINTTYPE_MOTION" || ptType === "MOTIONPOINTTYPE_TURN") && Math.abs(sa) > 1e-9),
+          };
+        });
       } else {
         const csvText = filesMap[fname];
         if (!csvText) continue;
@@ -1536,7 +1690,7 @@
       }
       if (points.length < 2) continue;
 
-      tables.push({
+      const parsedTbl = {
         name: m.name || rawName,
         camTableId: camId,
         periodic,
@@ -1548,7 +1702,9 @@
         jerkLimit: Number.isFinite(Number(m.jerkLimit)) ? Number(m.jerkLimit) : 0,
         color: m.color || null,
         points,
-      });
+      };
+      recomputePointDerivatives(parsedTbl);
+      tables.push(parsedTbl);
     }
     return tables;
   }
@@ -1556,6 +1712,7 @@
   return {
     MOTION_FUNCTION_TYPES,
     MOTION_POINT_TYPES,
+    recomputePointDerivatives,
     compilePointsForTwinCat,
     assertUniqueTableIds,
     evaluateCamTable,

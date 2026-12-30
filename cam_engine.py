@@ -506,12 +506,128 @@ def normalize_points(points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "slaveJerk": float(pt.get("slaveJerk", 0.0)),
                 "functionType": ft,
                 "pointType": pt_type,
+                "customVelo": bool(pt.get("customVelo", False)),
+                "customAcc": bool(pt.get("customAcc", False)),
             }
         )
     cleaned.sort(key=lambda p: p["masterPos"])
     for idx, p in enumerate(cleaned):
         p["pointIndex"] = idx + 1
     return cleaned
+
+
+def recompute_point_derivatives(table: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Beckhoff TE1510-compatible automatic boundary derivative solver for PointType."""
+    raw_pts = table.get("points") if isinstance(table, dict) else None
+    if not isinstance(raw_pts, list) or not raw_pts:
+        return raw_pts or []
+    pts = sorted(raw_pts, key=lambda p: float(p.get("masterPos", 0.0)))
+    n = len(pts)
+
+    for p in pts:
+        pt_type = p.get("pointType", "MOTIONPOINTTYPE_MOTION")
+        if pt_type == "MOTIONPOINTTYPE_REST":
+            p["slaveVelo"] = 0.0
+            p["slaveAcc"] = 0.0
+            p["slaveJerk"] = 0.0
+        elif pt_type == "MOTIONPOINTTYPE_TURN":
+            p["slaveVelo"] = 0.0
+        elif pt_type == "MOTIONPOINTTYPE_VELOCITY":
+            p["slaveAcc"] = 0.0
+            p["slaveJerk"] = 0.0
+
+    if n < 2:
+        return raw_pts
+    for i in range(n - 1):
+        if float(pts[i + 1].get("masterPos", 0.0)) - float(pts[i].get("masterPos", 0.0)) <= 1e-9:
+            return raw_pts
+
+    xs = [float(p.get("masterPos", 0.0)) for p in pts]
+    ys = [float(p.get("slavePos", 0.0)) for p in pts]
+    periodic = bool(table.get("periodic", True))
+    closed_y = periodic and n >= 3 and abs(ys[-1] - ys[0]) < 1e-6
+
+    m_spline = _compute_cubic_spline_second_derivs(xs, ys, periodic=closed_y)
+    v_spline = [0.0] * n
+    for i in range(n - 1):
+        dx = xs[i + 1] - xs[i]
+        dy = ys[i + 1] - ys[i]
+        v_spline[i] = dy / dx - ((2.0 * m_spline[i] + m_spline[i + 1]) * dx) / 6.0
+    dx_last = xs[-1] - xs[-2]
+    dy_last = ys[-1] - ys[-2]
+    v_spline[-1] = (
+        v_spline[0]
+        if closed_y
+        else dy_last / dx_last + ((m_spline[-2] + 2.0 * m_spline[-1]) * dx_last) / 6.0
+    )
+
+    for i, p in enumerate(pts):
+        pt_type = p.get("pointType", "MOTIONPOINTTYPE_MOTION")
+        if pt_type == "MOTIONPOINTTYPE_VELOCITY":
+            if not p.get("customVelo"):
+                out_lin = i < n - 1 and p.get("functionType") == "MOTIONFUNCTYPE_POLYNOM1"
+                in_lin = i > 0 and pts[i - 1].get("functionType") == "MOTIONFUNCTYPE_POLYNOM1"
+                wrap_lin = i == 0 and periodic and n >= 2 and pts[-2].get("functionType") == "MOTIONFUNCTYPE_POLYNOM1"
+                if out_lin:
+                    v = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
+                elif in_lin:
+                    v = (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1])
+                elif wrap_lin:
+                    v = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+                elif 0 < i < n - 1:
+                    h1, h2 = xs[i] - xs[i - 1], xs[i + 1] - xs[i]
+                    d1, d2 = (ys[i] - ys[i - 1]) / h1, (ys[i + 1] - ys[i]) / h2
+                    v = (h2 * d1 + h1 * d2) / (h1 + h2)
+                elif closed_y:
+                    h1, h2 = xs[-1] - xs[-2], xs[1] - xs[0]
+                    d1, d2 = (ys[-1] - ys[-2]) / h1, (ys[1] - ys[0]) / h2
+                    v = (h2 * d1 + h1 * d2) / (h1 + h2)
+                elif i == 0:
+                    v = (ys[1] - ys[0]) / (xs[1] - xs[0])
+                else:
+                    v = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+                p["slaveVelo"] = round(v, 6)
+        elif pt_type == "MOTIONPOINTTYPE_MOTION":
+            if not p.get("customVelo"):
+                p["slaveVelo"] = round(v_spline[i], 6)
+            if not p.get("customAcc"):
+                p["slaveAcc"] = round(m_spline[i], 6)
+        elif pt_type == "MOTIONPOINTTYPE_TURN":
+            if not p.get("customAcc"):
+                p["slaveAcc"] = 0.0
+
+    if any(p.get("pointType") == "MOTIONPOINTTYPE_TURN" and not p.get("customAcc") for p in pts):
+        for _ in range(4):
+            for i, p in enumerate(pts):
+                if p.get("pointType") != "MOTIONPOINTTYPE_TURN" or p.get("customAcc"):
+                    continue
+                if 0 < i < n - 1:
+                    dx1, dy1 = xs[i] - xs[i - 1], ys[i] - ys[i - 1]
+                    dx2, dy2 = xs[i + 1] - xs[i], ys[i + 1] - ys[i]
+                    vp, ap = float(pts[i - 1].get("slaveVelo", 0.0)), float(pts[i - 1].get("slaveAcc", 0.0))
+                    vn, an = float(pts[i + 1].get("slaveVelo", 0.0)), float(pts[i + 1].get("slaveAcc", 0.0))
+                    r_right = (60.0 * dy2 - 24.0 * vn * dx2 + 3.0 * an * dx2 * dx2) / (dx2 ** 3)
+                    r_left = (60.0 * dy1 - 24.0 * vp * dx1 - 3.0 * ap * dx1 * dx1) / (dx1 ** 3)
+                    a_turn = (r_right - r_left) / (9.0 * (1.0 / dx1 + 1.0 / dx2))
+                elif closed_y:
+                    dx1, dy1 = xs[-1] - xs[-2], ys[-1] - ys[-2]
+                    dx2, dy2 = xs[1] - xs[0], ys[1] - ys[0]
+                    vp, ap = float(pts[-2].get("slaveVelo", 0.0)), float(pts[-2].get("slaveAcc", 0.0))
+                    vn, an = float(pts[1].get("slaveVelo", 0.0)), float(pts[1].get("slaveAcc", 0.0))
+                    r_right = (60.0 * dy2 - 24.0 * vn * dx2 + 3.0 * an * dx2 * dx2) / (dx2 ** 3)
+                    r_left = (60.0 * dy1 - 24.0 * vp * dx1 - 3.0 * ap * dx1 * dx1) / (dx1 ** 3)
+                    a_turn = (r_right - r_left) / (9.0 * (1.0 / dx1 + 1.0 / dx2))
+                elif i == 0:
+                    dx, dy = xs[1] - xs[0], ys[1] - ys[0]
+                    v1, a1 = float(pts[1].get("slaveVelo", 0.0)), float(pts[1].get("slaveAcc", 0.0))
+                    a_turn = (20.0 * dy - 8.0 * v1 * dx + a1 * dx * dx) / (3.0 * dx * dx)
+                else:
+                    dx, dy = xs[-1] - xs[-2], ys[-1] - ys[-2]
+                    v0, a0 = float(pts[-2].get("slaveVelo", 0.0)), float(pts[-2].get("slaveAcc", 0.0))
+                    a_turn = (-20.0 * dy + 8.0 * v0 * dx + a0 * dx * dx) / (3.0 * dx * dx)
+                p["slaveAcc"] = round(a_turn, 6)
+
+    return raw_pts
 
 
 def _eval_segment(
@@ -1188,7 +1304,7 @@ def get_templates() -> List[Dict[str, Any]]:
                     {"masterPos": 0.0, "slavePos": 0.0, "slaveVelo": 0.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_REST"},
                     {"masterPos": 120.0, "slavePos": 60.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
                     {"masterPos": 260.0, "slavePos": 200.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
-                    {"masterPos": 340.0, "slavePos": 240.0, "slaveVelo": 0.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_TURN"},
+                    {"masterPos": 340.0, "slavePos": 240.0, "slaveVelo": 0.0, "slaveAcc": -0.011058, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_TURN"},
                     {"masterPos": 560.0, "slavePos": 0.0, "slaveVelo": 0.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
                     {"masterPos": 600.0, "slavePos": 0.0, "slaveVelo": 0.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
                 ],
@@ -1212,7 +1328,7 @@ def get_templates() -> List[Dict[str, Any]]:
                 "points": [
                     {"masterPos": 0.0, "slavePos": 0.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
                     {"masterPos": 60.0, "slavePos": 60.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
-                    {"masterPos": 180.0, "slavePos": 210.0, "slaveVelo": 1.35, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_MOTION"},
+                    {"masterPos": 180.0, "slavePos": 210.0, "slaveVelo": 1.35, "slaveAcc": 0.0, "slaveJerk": 0.0, "customVelo": True, "customAcc": True, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_MOTION"},
                     {"masterPos": 300.0, "slavePos": 300.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
                     {"masterPos": 360.0, "slavePos": 360.0, "slaveVelo": 1.0, "slaveAcc": 0.0, "slaveJerk": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
                 ],

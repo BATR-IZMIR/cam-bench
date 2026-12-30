@@ -20,6 +20,7 @@ from cam_engine import (
     generate_twincat_st,
     generate_twincat_xml,
     get_templates,
+    recompute_point_derivatives,
     _eval_bestehorn,
     _eval_acc_trapezoid,
     _eval_mod_sinus,
@@ -220,6 +221,60 @@ class TestCamEngine(unittest.TestCase):
         t2 = {**get_templates()[1]["table"], "camTableId": t1["camTableId"]}
         with self.assertRaises(ValueError):
             generate_twincat_st([t1, t2], mode="motion_function")
+
+    def test_point_type_auto_derivatives_rest_velocity_turn_motion(self):
+        # 1) TURN point at symmetric peak (0,0) Rest -> (180,120) Turn -> (360,0) Rest
+        #    Exact analytical C3 turning acceleration: a = -20*120 / (3*180^2) = -0.024691
+        turn_tbl = {
+            "periodic": True,
+            "masterVelo": 360.0,
+            "slaveUnit": "mm",
+            "points": [
+                {"masterPos": 0.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_REST"},
+                {"masterPos": 180.0, "slavePos": 120.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_TURN"},
+                {"masterPos": 360.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
+            ],
+        }
+        recompute_point_derivatives(turn_tbl)
+        self.assertAlmostEqual(turn_tbl["points"][1]["slaveVelo"], 0.0, places=6)
+        self.assertAlmostEqual(turn_tbl["points"][1]["slaveAcc"], -20.0 * 120.0 / (3.0 * 180.0 * 180.0), places=5)
+        ev_turn = evaluate_cam_table(turn_tbl, samples=181)
+        self.assertTrue(ev_turn["ok"] and ev_turn["kpi"]["c0"] and ev_turn["kpi"]["c1"] and ev_turn["kpi"]["c2"])
+
+        # 2) VELOCITY points flanking a POLYNOM1 synchronous segment track slope dynamically
+        vel_tbl = {
+            "periodic": True,
+            "masterVelo": 360.0,
+            "slaveUnit": "mm",
+            "points": [
+                {"masterPos": 0.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_REST"},
+                {"masterPos": 100.0, "slavePos": 50.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
+                {"masterPos": 200.0, "slavePos": 200.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_VELOCITY"},
+                {"masterPos": 360.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
+            ],
+        }
+        recompute_point_derivatives(vel_tbl)
+        self.assertAlmostEqual(vel_tbl["points"][1]["slaveVelo"], 1.5, places=5)
+        self.assertAlmostEqual(vel_tbl["points"][2]["slaveVelo"], 1.5, places=5)
+        self.assertAlmostEqual(vel_tbl["points"][1]["slaveAcc"], 0.0, places=6)
+
+        # 3) MOTION points compute non-zero smooth C2 cubic spline derivatives
+        mot_tbl = {
+            "periodic": False,
+            "masterVelo": 360.0,
+            "slaveUnit": "mm",
+            "points": [
+                {"masterPos": 0.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_REST"},
+                {"masterPos": 120.0, "slavePos": 60.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_MOTION"},
+                {"masterPos": 240.0, "slavePos": 120.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_MOTION"},
+                {"masterPos": 360.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
+            ],
+        }
+        recompute_point_derivatives(mot_tbl)
+        self.assertGreater(abs(mot_tbl["points"][1]["slaveVelo"]), 0.1)
+        self.assertGreater(abs(mot_tbl["points"][2]["slaveAcc"]), 1e-4)
+        ev_mot = evaluate_cam_table(mot_tbl, samples=181)
+        self.assertTrue(ev_mot["ok"] and ev_mot["kpi"]["c1"] and ev_mot["kpi"]["c2"])
 
     def test_http_server_endpoints(self):
         port = find_free_port(18910)

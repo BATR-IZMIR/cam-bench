@@ -210,31 +210,49 @@ function getDuplicateIds() {
   return dups;
 }
 
-function enforcePointType(tbl, idx) {
+function promoteRestOnlyLawsForPoint(tbl, idx) {
   const pt = tbl.points[idx];
-  if (!pt) return;
-  if (pt.pointType === "MOTIONPOINTTYPE_REST") {
-    pt.slaveVelo = 0;
-    pt.slaveAcc = 0;
-    pt.slaveJerk = 0;
-  } else if (pt.pointType === "MOTIONPOINTTYPE_TURN") {
-    pt.slaveVelo = 0;
-  } else if (pt.pointType === "MOTIONPOINTTYPE_VELOCITY") {
-    pt.slaveAcc = 0;
-    pt.slaveJerk = 0;
-    if (Math.abs(Number(pt.slaveVelo) || 0) < 1e-12) {
-      // Auto-populate linear slope if an adjacent segment is POLYNOM1
-      if (idx < tbl.points.length - 1 && pt.functionType === "MOTIONFUNCTYPE_POLYNOM1") {
-        const next = tbl.points[idx + 1];
-        const dx = next.masterPos - pt.masterPos;
-        if (dx > 1e-9) pt.slaveVelo = Math.round(((next.slavePos - pt.slavePos) / dx) * 1e6) / 1e6;
-      } else if (idx > 0 && tbl.points[idx - 1].functionType === "MOTIONFUNCTYPE_POLYNOM1") {
-        const prev = tbl.points[idx - 1];
-        const dx = pt.masterPos - prev.masterPos;
-        if (dx > 1e-9) pt.slaveVelo = Math.round(((pt.slavePos - prev.slavePos) / dx) * 1e6) / 1e6;
-      }
+  if (!pt || pt.pointType === "MOTIONPOINTTYPE_REST") return false;
+  let promoted = false;
+  const checkSeg = (segIdx) => {
+    if (segIdx < 0 || segIdx >= tbl.points.length - 1) return;
+    const sp = tbl.points[segIdx];
+    if (sp.functionType === "MOTIONFUNCTYPE_POLYNOM5") {
+      sp.functionType = "MOTIONFUNCTYPE_POLYNOM5_MM";
+      promoted = true;
+    } else if (sp.functionType === "MOTIONFUNCTYPE_POLYNOM3") {
+      sp.functionType = pt.pointType === "MOTIONPOINTTYPE_VELOCITY"
+        ? "MOTIONFUNCTYPE_POLYNOM3_VV"
+        : "MOTIONFUNCTYPE_POLYNOM5_MM";
+      promoted = true;
     }
-  }
+  };
+  checkSeg(idx - 1);
+  checkSeg(idx);
+  return promoted;
+}
+
+function recomputeAndSyncActiveTable(tbl = activeTable()) {
+  if (!tbl) return;
+  window.CamEngine.recomputePointDerivatives(tbl);
+}
+
+function syncPointsTableNumericValues(tbl = activeTable()) {
+  if (!tbl) return;
+  const tbody = $("pointsTbody");
+  if (!tbody) return;
+  const keys = ["masterPos", "slavePos", "slaveVelo", "slaveAcc", "slaveJerk"];
+  tbl.points.forEach((pt, rIdx) => {
+    const row = tbody.children[rIdx];
+    if (!row) return;
+    const inputs = row.querySelectorAll("input.cell-num");
+    keys.forEach((k, cIdx) => {
+      const inp = inputs[cIdx];
+      if (!inp || inp === document.activeElement) return;
+      const val = Number(pt[k] ?? 0);
+      if (String(inp.value) !== String(val)) inp.value = val;
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +334,7 @@ function cloneTable(tpl, newId) {
   t.name = uniqueTableName(t.name || `CamTable${t.camTableId}`);
   t.visible = false;
   t.color = t.color || TABLE_COLORS[(t.camTableId - 1) % TABLE_COLORS.length];
+  window.CamEngine.recomputePointDerivatives(t);
   return t;
 }
 
@@ -622,9 +641,20 @@ function renderPointsTable() {
         drawAllCharts();
       };
       inp.oninput = () => {
+        if (inp.value.trim() === "") {
+          if (nf.key === "slaveVelo") pt.customVelo = false;
+          if (nf.key === "slaveAcc") pt.customAcc = false;
+          return;
+        }
         const val = parseFloat(inp.value);
         if (Number.isFinite(val)) {
           pt[nf.key] = val;
+          if (nf.key === "slaveVelo") pt.customVelo = true;
+          if (nf.key === "slaveAcc") pt.customAcc = true;
+          if (nf.key === "masterPos" || nf.key === "slavePos" || nf.key === "slaveVelo" || nf.key === "slaveAcc") {
+            recomputeAndSyncActiveTable(t);
+            syncPointsTableNumericValues(t);
+          }
           markSyncDirty();
           scheduleEval();
         }
@@ -633,10 +663,14 @@ function renderPointsTable() {
         if (ev.key === "Enter") inp.blur();
       };
       inp.onblur = () => {
+        const clearedAuto = inp.value.trim() === "" && (nf.key === "slaveVelo" || nf.key === "slaveAcc");
         const reordered = nf.key === "masterPos" ? sortActiveTablePointsKeeping(pt) : false;
+        if (clearedAuto || reordered) {
+          recomputeAndSyncActiveTable(t);
+        }
         commitSnapshot(preEditSnap);
         preEditSnap = null;
-        if (reordered) {
+        if (clearedAuto || reordered) {
           renderPointsTable();
           evaluateAllAndDraw();
         }
@@ -664,8 +698,7 @@ function renderPointsTable() {
     selFt.onchange = () => {
       const prev = captureSnapshot();
       pt.functionType = selFt.value;
-      enforcePointType(t, idx);
-      if (idx + 1 < t.points.length) enforcePointType(t, idx + 1);
+      recomputeAndSyncActiveTable(t);
       commitSnapshot(prev);
       renderPointsTable();
       scheduleEval();
@@ -687,10 +720,16 @@ function renderPointsTable() {
     selPt.onchange = () => {
       const prev = captureSnapshot();
       pt.pointType = selPt.value;
-      enforcePointType(t, idx);
+      pt.customVelo = false;
+      pt.customAcc = false;
+      const promoted = promoteRestOnlyLawsForPoint(t, idx);
+      recomputeAndSyncActiveTable(t);
       commitSnapshot(prev);
       renderPointsTable();
-      scheduleEval();
+      evaluateAllAndDraw();
+      if (promoted) {
+        toast("Hareket kanunu seçili nokta tipine göre Motion-Motion olarak güncellendi.");
+      }
     };
     tdPt.appendChild(selPt);
     tr.appendChild(tdPt);
@@ -709,6 +748,7 @@ function renderPointsTable() {
       const prev = captureSnapshot();
       t.points.splice(idx, 1);
       state.selectedPointIdx = Math.min(state.selectedPointIdx, t.points.length - 1);
+      recomputeAndSyncActiveTable(t);
       commitSnapshot(prev);
       renderPointsTable();
       evaluateAllAndDraw();
@@ -1291,8 +1331,9 @@ function handleDragMove(clientX, clientY, shiftKey) {
 
   pt.masterPos = Number(newX.toFixed(6));
   pt.slavePos = Number(roundToStep(newY, stepY).toFixed(6));
+  recomputeAndSyncActiveTable(t);
   if (!state.simRunning) state.hoverX = pt.masterPos;
-  updateDraggedRowInputs(state.dragPointIdx, pt);
+  syncPointsTableNumericValues(t);
   drawAllCharts();
   scheduleEval();
 }
@@ -1472,6 +1513,7 @@ function bindCanvasInteractions() {
       const removed = t.points[hit];
       t.points.splice(hit, 1);
       state.selectedPointIdx = Math.min(hit, t.points.length - 1);
+      recomputeAndSyncActiveTable(t);
       commitSnapshot(prev);
       renderPointsTable();
       evaluateAllAndDraw();
@@ -1504,6 +1546,7 @@ function bindCanvasInteractions() {
     t.points.push(newPt);
     t.points.sort((a, b) => a.masterPos - b.masterPos);
     state.selectedPointIdx = t.points.indexOf(newPt);
+    recomputeAndSyncActiveTable(t);
     commitSnapshot(prev);
     renderPointsTable();
     evaluateAllAndDraw();
@@ -1876,6 +1919,10 @@ function bindEvents() {
     $(id).addEventListener("change", () => {
       const prev = captureSnapshot();
       onToolbarChange();
+      if (id === "chkPeriodic") {
+        recomputeAndSyncActiveTable();
+        renderPointsTable();
+      }
       commitSnapshot(prev);
     });
   }
@@ -1931,6 +1978,7 @@ function bindEvents() {
       pointType: "MOTIONPOINTTYPE_REST",
     });
     state.selectedPointIdx = t.points.length - 1;
+    recomputeAndSyncActiveTable(t);
     commitSnapshot(prev);
     renderPointsTable();
     evaluateAllAndDraw();
@@ -1954,6 +2002,7 @@ function bindEvents() {
     };
     t.points.splice(i + 1, 0, mid);
     state.selectedPointIdx = i + 1;
+    recomputeAndSyncActiveTable(t);
     commitSnapshot(prev);
     renderPointsTable();
     evaluateAllAndDraw();
@@ -1968,6 +2017,7 @@ function bindEvents() {
     const prev = captureSnapshot();
     t.points.splice(state.selectedPointIdx, 1);
     state.selectedPointIdx = Math.min(state.selectedPointIdx, t.points.length - 1);
+    recomputeAndSyncActiveTable(t);
     commitSnapshot(prev);
     renderPointsTable();
     evaluateAllAndDraw();
