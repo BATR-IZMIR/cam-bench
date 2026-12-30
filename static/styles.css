@@ -878,7 +878,9 @@ html, body {
   }
   .app-shell {
     height: 100dvh;
-    width: 100vw;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
   }
   .btn.mobile-menu-btn,
   .icon-btn.sidebar-close-btn {
@@ -896,44 +898,56 @@ html, body {
     width: min(276px, 84vw);
     z-index: 900;
     transform: translateX(-100%);
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+    visibility: hidden;
+    box-shadow: none;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.2s;
   }
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
+    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35);
   }
   .workspace {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     height: 100dvh;
     overflow-y: auto;
+    overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
   }
   .conn-bar {
     position: sticky;
     top: 0;
     z-index: 40;
+    width: 100%;
+    max-width: 100%;
   }
   .stage {
     flex: none;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     overflow: visible;
     padding: 8px;
     gap: 10px;
   }
-  .charts-panel {
+  .charts-panel,
+  .points-panel,
+  .chart-cell {
     flex: none;
+    min-width: 0;
+    max-width: 100%;
   }
   .charts-grid.layout-quad {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-auto-rows: 220px;
     grid-template-rows: none;
   }
   .charts-grid.layout-dual {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: 230px;
     grid-template-rows: none;
-  }
-  .points-panel {
-    flex: none;
   }
   .table-scroll {
     max-height: 360px;
@@ -979,11 +993,12 @@ html, body {
     width: 100%;
   }
   .bar-group-ident .field-inline:first-child {
-    flex: 1;
-    min-width: 130px;
+    flex: 1 1 100px;
+    min-width: 96px;
   }
   .bar-group-ident .input-name {
     width: 100%;
+    min-width: 0;
     flex: 1;
   }
   .conn-bar > .bar-group:not(.bar-group-nav):not(.bar-group-actions):not(.bar-group-ident) {
@@ -1020,7 +1035,7 @@ html, body {
   }
   .charts-grid.layout-quad,
   .charts-grid.layout-dual {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: 205px;
     grid-template-rows: none;
   }
