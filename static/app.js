@@ -948,6 +948,14 @@ function drawChannel(ch) {
       yMin = Math.min(yMin, -lim * 1.08);
     }
 
+    // Include Y = 0 by default whenever it is within 1.5x of the curve's own span
+    if (Number.isFinite(yMin) && Number.isFinite(yMax)) {
+      const rawSpan = Math.abs(yMax - yMin);
+      const zeroThreshold = rawSpan > 1e-6 ? rawSpan * 1.5 : 1.0;
+      if (yMin > 0 && yMin <= zeroThreshold) yMin = 0;
+      if (yMax < 0 && -yMax <= zeroThreshold) yMax = 0;
+    }
+
     if (!Number.isFinite(yMin) || Math.abs(yMax - yMin) < 1e-6) {
       yMin = (Number.isFinite(yMin) ? yMin : 0) - 1;
       yMax = (Number.isFinite(yMax) ? yMax : 0) + 1;
@@ -975,10 +983,12 @@ function drawChannel(ch) {
 
   const yTicks = 4;
   const ySpan = yMax - yMin;
+  const yTickPy = [];
   ctx.lineWidth = 1;
   for (let i = 0; i <= yTicks; i++) {
     const val = yMin + (ySpan * i) / yTicks;
     const py = mapY(val);
+    yTickPy.push(py);
     ctx.strokeStyle = gridCol;
     ctx.beginPath();
     ctx.moveTo(padL, py);
@@ -998,6 +1008,13 @@ function drawChannel(ch) {
     ctx.moveTo(padL, py0);
     ctx.lineTo(W - padR, py0);
     ctx.stroke();
+
+    if (yTickPy.every((p) => Math.abs(p - py0) > 12)) {
+      ctx.fillStyle = cssVar("--text-secondary");
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText("0", padL - 6, py0);
+    }
   }
 
   const xTicks = 6;
