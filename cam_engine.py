@@ -697,8 +697,19 @@ def evaluate_cam_table(
     if periodic:
         start_val = seg_bounds[0][0]
         end_val = seg_bounds[-1][1]
+        ds_wrap = abs(end_val[0] - start_val[0])
         dv_wrap = abs(end_val[1] - start_val[1]) * master_velo
         da_wrap = abs(end_val[2] - start_val[2]) * mv2
+        if str(table.get("slaveUnit") or "mm") == "mm" and ds_wrap > 1e-3:
+            c0_ok = False
+            continuity_issues.append(
+                {
+                    "pointIndex": 1,
+                    "masterPos": x_min,
+                    "level": "C0-Periodic",
+                    "message": f"Periyodik doğrusal tabloda başlangıç/bitiş pozisyon farkı Δs={ds_wrap:.2f} mm",
+                }
+            )
         if dv_wrap > 1e-3:
             c1_ok = False
             continuity_issues.append(
@@ -772,10 +783,56 @@ def _safe_ident(name: str, fallback: str = "Cam1") -> str:
     return out
 
 
+def compile_points_for_twincat(raw_points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Convert virtual spline segments into mathematically identical native TwinCAT POLYNOM3_VV segments."""
+    pts = [dict(p) for p in normalize_points(raw_points or [])]
+    if len(pts) < 2:
+        return pts
+    has_spline = any(
+        p["functionType"] in ("MOTIONFUNCTYPE_SPLINE_NATURAL", "MOTIONFUNCTYPE_SPLINE_PERIODIC")
+        for p in pts[:-1]
+    )
+    if not has_spline:
+        return pts
+
+    xs = [p["masterPos"] for p in pts]
+    ys = [p["slavePos"] for p in pts]
+    m_nat = _compute_cubic_spline_second_derivs(xs, ys, periodic=False)
+    m_per = _compute_cubic_spline_second_derivs(xs, ys, periodic=True)
+
+    for i in range(len(pts) - 1):
+        ft = pts[i]["functionType"]
+        if ft not in ("MOTIONFUNCTYPE_SPLINE_NATURAL", "MOTIONFUNCTYPE_SPLINE_PERIODIC"):
+            continue
+        m_arr = m_per if ft == "MOTIONFUNCTYPE_SPLINE_PERIODIC" else m_nat
+        dx = pts[i + 1]["masterPos"] - pts[i]["masterPos"]
+        dy = pts[i + 1]["slavePos"] - pts[i]["slavePos"]
+        if dx <= 1e-12:
+            continue
+        m0, m1 = m_arr[i], m_arr[i + 1]
+        v0 = dy / dx - ((2.0 * m0 + m1) * dx) / 6.0
+        v1 = dy / dx + ((m0 + 2.0 * m1) * dx) / 6.0
+
+        pts[i]["functionType"] = "MOTIONFUNCTYPE_POLYNOM3_VV"
+        pts[i]["pointType"] = "MOTIONPOINTTYPE_MOTION"
+        pts[i]["slaveVelo"] = v0
+
+        next_is_last = (i + 1) == (len(pts) - 1)
+        next_ft = pts[i + 1]["functionType"]
+        next_is_spline = next_ft in ("MOTIONFUNCTYPE_SPLINE_NATURAL", "MOTIONFUNCTYPE_SPLINE_PERIODIC")
+        next_uses_velo = (not next_is_last) and bool(
+            MOTION_FUNCTION_TYPES.get(next_ft, {}).get("uses_velo", False)
+        )
+        if next_is_last or next_is_spline or not next_uses_velo:
+            pts[i + 1]["slaveVelo"] = v1
+            pts[i + 1]["pointType"] = "MOTIONPOINTTYPE_MOTION"
+    return pts
+
+
 def generate_twincat_st(
     tables: List[Dict[str, Any]],
     mode: str = "motion_function",
-    equidistant_samples: int = 360,
+    equidistant_samples: int = 361,
 ) -> Dict[str, str]:
     """
     Generate production-ready TwinCAT 3 Structured Text (Tc2_MC2_Camming)
@@ -784,7 +841,16 @@ def generate_twincat_st(
     """
     if mode not in ("motion_function", "equidistant"):
         mode = "motion_function"
-    equidistant_samples = max(16, min(int(equidistant_samples), 2000))
+    equidistant_samples = max(16, min(int(equidistant_samples), 2048))
+    seen_ids: Dict[int, str] = {}
+    if len(tables) > 1:
+        for idx, tbl in enumerate(tables):
+            cid = int(tbl.get("camTableId", idx + 1))
+            if cid < 1 or cid > 255:
+                raise ValueError(f"Geçersiz CamTableID ({cid}). İzin verilen aralık: 1..255.")
+            if cid in seen_ids:
+                raise ValueError(f"Çakışan CamTableID ({cid}): '{seen_ids[cid]}' ve '{tbl.get('name', cid)}'.")
+            seen_ids[cid] = str(tbl.get("name", f"Cam{cid}"))
 
     gvl_lines: List[str] = [
         "(* ============================================================================",
@@ -838,7 +904,7 @@ def generate_twincat_st(
         cam_id = max(1, min(255, int(tbl.get("camTableId", t_idx + 1))))
         ident = _safe_ident(tbl.get("name", f"Cam{cam_id}"), f"Cam{cam_id}")
         periodic = "TRUE" if tbl.get("periodic", True) else "FALSE"
-        pts = normalize_points(tbl.get("points", []))
+        pts = compile_points_for_twincat(tbl.get("points", []))
         if len(pts) < 2:
             continue
 

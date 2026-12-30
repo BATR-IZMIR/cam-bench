@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CamBench — TwinCAT 3 Electronic Cam Designer</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=1.2.0" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Sidebar (WireBench Precision Rail) -->
+    <!-- Left Sidebar -->
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">
@@ -22,15 +22,15 @@
         </div>
         <div class="brand-text">
           <span class="brand-name">CamBench</span>
-          <span class="brand-ver">v1.0</span>
+          <span class="brand-ver">v1.2</span>
         </div>
       </div>
 
       <nav class="nav">
         <div class="nav-group">
           <div class="nav-group-head">
-            <span class="nav-group-label">CAM TABLES</span>
-            <button class="icon-btn" id="btnAddTable" title="Yeni Cam Tablosu Ekle (+)">
+            <span class="nav-group-label">CAM TABLOLARI</span>
+            <button class="icon-btn" id="btnAddTable" title="Yeni Cam Tablosu Oluştur">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
             </button>
           </div>
@@ -61,8 +61,19 @@
 
     <!-- Main Workspace -->
     <main class="workspace">
-      <!-- Top Control Bar (WireBench conn-bar) -->
+      <!-- Top Control Bar -->
       <header class="conn-bar">
+        <div class="bar-group">
+          <button class="btn btn-icon" id="btnUndo" title="Geri Al (Ctrl+Z)" disabled>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M6 4L2.5 7.5L6 11M3 7.5H10.2C12.1 7.5 13.5 8.9 13.5 10.8C13.5 11.7 13.1 12.5 12.5 13" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="btn btn-icon" id="btnRedo" title="İleri Al (Ctrl+Y)" disabled>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M10 4L13.5 7.5L10 11M13 7.5H5.8C3.9 7.5 2.5 8.9 2.5 10.8C2.5 11.7 2.9 12.5 3.5 13" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
+        <div class="bar-sep"></div>
+
         <div class="bar-group">
           <div class="field-inline">
             <label>Tablo</label>
@@ -70,7 +81,7 @@
           </div>
           <div class="field-inline">
             <label>ID</label>
-            <input type="number" id="inpTableId" class="input input-xs" min="1" max="999" step="1" />
+            <input type="number" id="inpTableId" class="input input-xs" min="1" max="255" step="1" title="TwinCAT CamTableID (1..255)" />
           </div>
           <label class="check-inline" title="Periyodik (döngüsel) cam tablosu">
             <input type="checkbox" id="chkPeriodic" />
@@ -81,15 +92,15 @@
         <div class="bar-sep"></div>
 
         <div class="bar-group">
-          <div class="field-inline" title="Master eksen hızı (fiziksel hız/ivme/jerk hesabı için)">
+          <div class="field-inline" title="Fiziksel hız, ivme ve jerk hesabı için master eksen hızı">
             <label>Master v</label>
             <input type="number" id="inpMasterVelo" class="input input-sm" step="10" min="0.1" />
-            <select id="selMasterUnit" class="select select-xs" title="Master Birimi">
+            <select id="selMasterUnit" class="select select-xs" title="Master Eksen Birimi">
               <option value="°">°/s</option>
               <option value="mm">mm/s</option>
             </select>
           </div>
-          <div class="field-inline" title="Slave eksen birimi">
+          <div class="field-inline" title="Slave Eksen Birimi">
             <label>Slave</label>
             <select id="selSlaveUnit" class="select select-xs">
               <option value="mm">mm</option>
@@ -101,15 +112,15 @@
         <div class="bar-sep"></div>
 
         <div class="bar-group">
-          <div class="field-inline" title="Maksimum izin verilen slave hızı (0 = limitsiz)">
+          <div class="field-inline" title="İzin verilen maksimum slave hızı (0 = limitsiz)">
             <label>V<sub>lim</sub></label>
             <input type="number" id="inpVeloLimit" class="input input-sm" step="50" min="0" />
           </div>
-          <div class="field-inline" title="Maksimum izin verilen slave ivmesi (0 = limitsiz)">
+          <div class="field-inline" title="İzin verilen maksimum slave ivmesi (0 = limitsiz)">
             <label>A<sub>lim</sub></label>
             <input type="number" id="inpAccLimit" class="input input-sm" step="500" min="0" />
           </div>
-          <div class="field-inline" title="Maksimum izin verilen slave jerk (0 = limitsiz)">
+          <div class="field-inline" title="İzin verilen maksimum slave jerk değeri (0 = limitsiz)">
             <label>J<sub>lim</sub></label>
             <input type="number" id="inpJerkLimit" class="input input-sm" step="1000" min="0" />
           </div>
@@ -119,19 +130,18 @@
 
         <div class="bar-group">
           <div class="sync-split">
-            <button class="btn btn-sync sync-main" id="btnQuickCsvSync" title="Tek tıkla C:\CamTables klasörüne eşitle (ilk kullanımda rehberi açar)">
+            <button class="btn btn-sync sync-main" id="btnQuickCsvSync" title="Hedef klasöre CSV tablolarını eşitle">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 8A5.5 5.5 0 0 1 4.1 11.9M2.5 8A5.5 5.5 0 0 1 11.9 4.1M13.5 2.5V5.5H10.5M2.5 13.5V10.5H5.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>CSV Eşitle</span>
               <span class="sync-dot" id="syncStatusDot"></span>
             </button>
-            <button class="btn btn-sync sync-gear" id="btnOpenCsvSyncSettings" title="CSV Eşitleme Ayarları &amp; PLC Rehberi">
+            <button class="btn btn-sync sync-gear" id="btnOpenCsvSyncSettings" title="CSV Eşitleme Yapılandırması">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
           </div>
-          <button class="btn" id="btnOpenCsvExport" title="CSV olarak dışa aktar">CSV</button>
-          <button class="btn btn-primary" id="btnOpenStExport" title="TwinCAT 3 ST / .TcGVL / .TcPOU dışa aktar">
+          <button class="btn btn-primary" id="btnOpenStExport" title="TwinCAT 3 ST / .TcGVL / .TcPOU ve CSV Dışa Aktarma">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 2.5V10.5M8 10.5L5 7.5M8 10.5L11 7.5M3 13H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>TwinCAT Export</span>
+            <span>Dışa Aktar</span>
           </button>
         </div>
       </header>
@@ -143,15 +153,20 @@
           <div class="panel-head">
             <div class="kpi-strip" id="kpiStrip">
               <div class="kpi"><span class="kpi-lbl">Strok</span><span class="kpi-val" id="kpiStroke">—</span></div>
-              <div class="kpi"><span class="kpi-lbl">Max Hız</span><span class="kpi-val" id="kpiVelo">—</span></div>
-              <div class="kpi"><span class="kpi-lbl">Max İvme</span><span class="kpi-val" id="kpiAcc">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Maks. Hız</span><span class="kpi-val" id="kpiVelo">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Maks. İvme</span><span class="kpi-val" id="kpiAcc">—</span></div>
               <div class="kpi"><span class="kpi-lbl">RMS İvme</span><span class="kpi-val" id="kpiRmsAcc">—</span></div>
-              <div class="kpi"><span class="kpi-lbl">Max Jerk</span><span class="kpi-val" id="kpiJerk">—</span></div>
+              <div class="kpi"><span class="kpi-lbl">Maks. Jerk</span><span class="kpi-val" id="kpiJerk">—</span></div>
               <div class="kpi-badge" id="kpiContinuity">C0/C1/C2</div>
             </div>
             <div class="chart-controls">
+              <button class="btn btn-sm" id="btnResetZoom" type="button" title="Eksen yakınlaştırmasını sıfırla" hidden>Zoom Sıfırla</button>
+              <button class="btn btn-sm btn-sim" id="btnToggleSim" type="button" title="Master hızına göre canlı hareket simülasyonu">
+                <span id="simIcon">▶</span>
+                <span id="simLabel">Simüle</span>
+              </button>
               <div class="segmented" id="segLayout">
-                <button class="seg-btn active" data-layout="quad">4 Grafik (s/v/a/j)</button>
+                <button class="seg-btn active" data-layout="quad">4 Grafik</button>
                 <button class="seg-btn" data-layout="dual">Pozisyon + İvme</button>
               </div>
               <div class="segmented" id="segUnits">
@@ -166,10 +181,9 @@
               <div class="chart-tag">
                 <span class="tag-dot" style="background:var(--accent)"></span>
                 <span class="tag-name">Pozisyon (s)</span>
-                <span class="tag-hint">Sürükle: nokta taşı · Çift tık: nokta ekle / sil</span>
                 <span class="tag-readout" id="readout-s"></span>
               </div>
-              <div class="canvas-wrap"><canvas id="canvas-s"></canvas></div>
+              <div class="canvas-wrap"><canvas id="canvas-s" title="Nokta sürükle (Shift: hassas) · Çift tık: nokta ekle/sil · Tekerlek: yakınlaştır"></canvas></div>
             </div>
             <div class="chart-cell" data-channel="v">
               <div class="chart-tag">
@@ -177,7 +191,7 @@
                 <span class="tag-name">Hız (v)</span>
                 <span class="tag-readout" id="readout-v"></span>
               </div>
-              <div class="canvas-wrap"><canvas id="canvas-v"></canvas></div>
+              <div class="canvas-wrap"><canvas id="canvas-v" title="Tekerlek: yakınlaştır · Sürükle: ekseni kaydır"></canvas></div>
             </div>
             <div class="chart-cell" data-channel="a">
               <div class="chart-tag">
@@ -185,7 +199,7 @@
                 <span class="tag-name">İvme (a)</span>
                 <span class="tag-readout" id="readout-a"></span>
               </div>
-              <div class="canvas-wrap"><canvas id="canvas-a"></canvas></div>
+              <div class="canvas-wrap"><canvas id="canvas-a" title="Tekerlek: yakınlaştır · Sürükle: ekseni kaydır"></canvas></div>
             </div>
             <div class="chart-cell" data-channel="j">
               <div class="chart-tag">
@@ -193,7 +207,7 @@
                 <span class="tag-name">Jerk (j)</span>
                 <span class="tag-readout" id="readout-j"></span>
               </div>
-              <div class="canvas-wrap"><canvas id="canvas-j"></canvas></div>
+              <div class="canvas-wrap"><canvas id="canvas-j" title="Tekerlek: yakınlaştır · Sürükle: ekseni kaydır"></canvas></div>
             </div>
           </div>
         </section>
@@ -207,24 +221,24 @@
               <span class="continuity-warn" id="continuityBanner" hidden></span>
             </div>
             <div class="panel-actions">
-              <button class="btn btn-sm" id="btnAddPoint" title="Sona yeni nokta ekle">+ Nokta Ekle</button>
-              <button class="btn btn-sm" id="btnInsertMid" title="Seçili noktanın sonrasına orta nokta ekle">Orta Nokta Ekle</button>
-              <button class="btn btn-sm btn-danger" id="btnDeletePoint" title="Seçili noktayı sil">Seçiliyi Sil</button>
+              <button class="btn btn-sm" id="btnAddPoint" title="Tablo sonuna nokta ekle">+ Nokta Ekle</button>
+              <button class="btn btn-sm" id="btnInsertMid" title="Seçili segmentin ortasına nokta ekle">Orta Nokta</button>
+              <button class="btn btn-sm btn-danger" id="btnDeletePoint" title="Seçili noktayı sil">Sil</button>
             </div>
           </div>
           <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:42px">#</th>
+                  <th style="width:38px">#</th>
                   <th>MasterPos (X)</th>
                   <th>SlavePos (Y)</th>
-                  <th title="Geometrik hız eğimi dy/dx (ör. senkron = 1.0)">SlaveVelo (Y')</th>
-                  <th title="Geometrik ivme d²y/dx² (Polynom5_MM / Polynom7_MM kullanır)">SlaveAcc (Y'')</th>
-                  <th title="Geometrik jerk d³y/dx³ (Polynom7_MM kullanır)">SlaveJerk (Y''')</th>
-                  <th style="width:225px">Hareket Kanunu (FunctionType)</th>
-                  <th style="width:145px">Nokta Tipi (PointType)</th>
-                  <th style="width:36px"></th>
+                  <th title="Geometrik hız türevi dy/dx">SlaveVelo (Y')</th>
+                  <th title="Geometrik ivme türevi d²y/dx²">SlaveAcc (Y'')</th>
+                  <th title="Geometrik jerk türevi d³y/dx³">SlaveJerk (Y''')</th>
+                  <th style="width:215px">Hareket Kanunu</th>
+                  <th style="width:140px">Nokta Tipi</th>
+                  <th style="width:34px"></th>
                 </tr>
               </thead>
               <tbody id="pointsTbody"></tbody>
@@ -235,7 +249,7 @@
     </main>
   </div>
 
-  <!-- Export Dialog (WireBench settings-dialog) -->
+  <!-- Export Dialog -->
   <dialog class="settings-dialog export-dialog" id="exportDialog">
     <div class="dialog-head">
       <span class="dialog-title">TwinCAT 3 &amp; CSV Dışa Aktarma</span>
@@ -244,19 +258,19 @@
     <div class="dialog-body export-body">
       <div class="export-toolbar">
         <div class="segmented" id="segExportKind">
-          <button class="seg-btn active" data-kind="motion_function">ST — MotionFunction (Analitik)</button>
-          <button class="seg-btn" data-kind="equidistant">ST — Equidistant (Tablo)</button>
+          <button class="seg-btn active" data-kind="motion_function">ST — MotionFunction</button>
+          <button class="seg-btn" data-kind="equidistant">ST — Equidistant</button>
           <button class="seg-btn" data-kind="csv_equidistant">CSV — Örneklenmiş Eğri</button>
           <button class="seg-btn" data-kind="csv_points">CSV — Ham Noktalar</button>
         </div>
         <div class="export-opts">
           <label class="check-inline" id="wrapAllTables">
             <input type="checkbox" id="chkExportAll" checked />
-            <span>Tüm Tabloları Dahil Et</span>
+            <span>Tüm Tablolar</span>
           </label>
           <div class="field-inline" id="wrapSamples" hidden>
             <label>Nokta Sayısı</label>
-            <input type="number" id="inpExportSamples" class="input input-xs" value="360" min="16" max="2000" step="10" />
+            <input type="number" id="inpExportSamples" class="input input-xs" value="361" min="16" max="2048" step="10" title="Örn. 0..360° için 361 nokta = 1° çözünürlük" />
           </div>
           <div class="field-inline" id="wrapDelim" hidden>
             <label>Ayıraç</label>
@@ -271,29 +285,29 @@
     </div>
     <div class="dialog-foot">
       <button class="btn" id="btnCopyExport" type="button">Panoya Kopyala</button>
-      <button class="btn" id="btnDownloadText" type="button">Dosya Olarak İndir</button>
-      <button class="btn btn-primary" id="btnDownloadTcZip" type="button">TwinCAT .TcGVL + .TcPOU (ZIP) İndir</button>
+      <button class="btn" id="btnDownloadText" type="button">Dosya İndir</button>
+      <button class="btn btn-primary" id="btnDownloadTcZip" type="button">TwinCAT .TcGVL + .TcPOU (ZIP)</button>
     </div>
   </dialog>
 
-  <!-- Live CSV Folder Sync Guide Dialog -->
+  <!-- Live CSV Folder Sync Configuration Dialog -->
   <dialog class="settings-dialog sync-dialog" id="syncDialog">
     <div class="dialog-head">
       <div class="dialog-title-row">
-        <span class="dialog-title">Canlı CSV Eşitleme Rehberi (C:\CamTables)</span>
-        <span class="sync-mode-pill" id="syncModePill">Web / Klasör Bağlantısı</span>
+        <span class="dialog-title">CSV Klasör Eşitleme Yapılandırması</span>
+        <span class="sync-mode-pill" id="syncModePill">Masaüstü Modu</span>
       </div>
       <button class="btn btn-sm" id="btnCloseSync" type="button">&times;</button>
     </div>
     <div class="dialog-body sync-body">
-      <!-- Step 1: Folder Sync -->
+      <!-- Section 1: Target Directory & Format -->
       <div class="guide-step">
         <div class="step-head">
           <span class="step-num">1</span>
           <div class="step-info">
-            <div class="step-title">Tabloları <code>C:\CamTables</code> Klasörüne Eşitle</div>
-            <div class="step-desc" id="syncStep1Desc">
-              Tüm aktif cam tabloları <code>manifest.csv</code> + <code>cam_id_*.csv</code> olarak kaydedilir. Bir kere klasörü bağladıktan sonra her değişiklikte tek tıkla güncellenir.
+            <div class="step-title">Hedef Klasör ve Tablo Formatı</div>
+            <div class="step-desc">
+              Tablolar hedef dizine <code>manifest.csv</code> ve <code>cam_id_*.csv</code> olarak kaydedilir.
             </div>
           </div>
         </div>
@@ -304,19 +318,19 @@
           </div>
           <div class="field-inline" id="wrapSyncSamples" hidden>
             <label>Nokta Sayısı</label>
-            <input type="number" id="inpSyncSamples" class="input input-xs" value="360" min="16" max="2048" step="10" />
+            <input type="number" id="inpSyncSamples" class="input input-xs" value="361" min="16" max="2048" step="10" title="Örn. 0..360° için 361 nokta = 1° çözünürlük" />
           </div>
         </div>
         <div class="sync-action-row" id="syncDesktopRow" hidden>
           <input type="text" id="inpSyncFolder" class="input sync-path-inp" value="C:\CamTables" spellcheck="false" />
-          <button class="btn" id="btnLoadDesktopSync" type="button" title="Klasördeki mevcut tabloları programa yükle">Klasörden Yükle</button>
+          <button class="btn" id="btnLoadDesktopSync" type="button">Klasörden Yükle</button>
           <button class="btn btn-primary" id="btnSyncDesktopNow" type="button">Klasöre Eşitle</button>
         </div>
         <div class="sync-action-row" id="syncWebRow" hidden>
-          <button class="btn" id="btnPickSyncDir" type="button">C:\CamTables Klasörünü Bağla</button>
+          <button class="btn" id="btnPickSyncDir" type="button">Klasör Seç</button>
           <button class="btn" id="btnLoadWebSync" type="button" disabled>Klasörden Yükle</button>
-          <button class="btn btn-primary" id="btnSyncWebNow" type="button" disabled>Şimdi Eşitle</button>
-          <button class="btn" id="btnDownloadSyncZip" type="button" title="Klasör bağlamadan ZIP indir">ZIP İndir</button>
+          <button class="btn btn-primary" id="btnSyncWebNow" type="button" disabled>Klasöre Eşitle</button>
+          <button class="btn" id="btnDownloadSyncZip" type="button">ZIP İndir</button>
         </div>
         <div class="sync-files-bar">
           <span class="sync-status-txt" id="syncStatusTxt">Henüz eşitlenmedi</span>
@@ -324,37 +338,22 @@
         </div>
       </div>
 
-      <!-- Step 2: One-time PLC FB -->
+      <!-- Section 2: PLC Integration -->
       <div class="guide-step">
         <div class="step-head">
           <span class="step-num">2</span>
           <div class="step-info">
-            <div class="step-title">TwinCAT 3 PLC Projesine 1 Kere <code>FB_SyncCamTablesFromCsv</code> Ekle</div>
+            <div class="step-title">TwinCAT 3 PLC Fonksiyon Bloğu (<code>FB_SyncCamTablesFromCsv</code>)</div>
             <div class="step-desc">
-              PLC <code>References</code> altında <code>Tc2_System</code> ve <code>Tc2_MC2_Camming</code> ekli olsun. Aşağıdaki <code>.TcPOU</code> dosyasını <b>sadece 1 kere</b> <code>POUs → Add → Existing Item...</code> ile ekle; bir daha yeni dosya import etmene gerek kalmaz.
+              Gerekli kütüphaneler: <code>Tc2_System</code>, <code>Tc2_MC2_Camming</code>. Fonksiyon bloğu PLC projesine bir kez dahil edilir; çalışma zamanında <code>bSyncCams := TRUE</code> komutu ile tüm tablolar NC belleğine yüklenir.
             </div>
           </div>
         </div>
         <div class="sync-action-row">
           <button class="btn btn-primary" id="btnDownloadSyncFb" type="button">FB_SyncCamTablesFromCsv.TcPOU İndir</button>
-          <button class="btn" id="btnCopySyncMain" type="button">MAIN Kodunu Kopyala</button>
+          <button class="btn" id="btnCopySyncMain" type="button">MAIN Örnek Kodunu Kopyala</button>
         </div>
         <textarea id="syncMainPreview" class="code-preview sync-code-box" readonly spellcheck="false"></textarea>
-      </div>
-
-      <!-- Step 3: Live Workflow -->
-      <div class="guide-step">
-        <div class="step-head">
-          <span class="step-num">3</span>
-          <div class="step-info">
-            <div class="step-title">Sürekli Kullanım (Import Yok · Download Yok · PLC RUN Modunda!)</div>
-            <div class="step-desc">
-              1) CamBench'te mevcut tabloyu düzenle veya yeni <code>CamTableID</code> ekle → <b>Şimdi Eşitle</b>'ye bas.<br/>
-              2) TwinCAT PLC'de <code>bSyncCams := TRUE</code> tetikle → <code>FB_SyncCamTablesFromCsv</code> klasördeki <code>manifest.csv</code> ve tüm <code>cam_id_*.csv</code> dosyalarını okuyup NC belleğine yükler (<code>bDone = TRUE</code>, <code>nSyncedCount</code>).<br/>
-              3) Uzak bir IPC (ör. <code>CP-5FE8AA</code>) kullanıyorsan <code>sNetId</code> girişine mühendislik PC'nin AMS NetId'sini yazman yeterli — IPC ağ üzerinden direkt senin PC'ndeki <code>C:\CamTables\</code> klasörünü okur!
-            </div>
-          </div>
-        </div>
       </div>
     </div>
     <div class="dialog-foot">
@@ -365,7 +364,7 @@
   <!-- Toast feedback bar -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script src="./cam-engine.js?v=1.1.1"></script>
-  <script src="./app.js?v=1.1.1"></script>
+  <script src="./cam-engine.js?v=1.2.0"></script>
+  <script src="./app.js?v=1.2.0"></script>
 </body>
 </html>

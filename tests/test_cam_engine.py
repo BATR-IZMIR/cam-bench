@@ -2,6 +2,7 @@
 
 import json
 import math
+import tempfile
 import threading
 import time
 import unittest
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cam_engine import (
     MOTION_FUNCTION_TYPES,
+    compile_points_for_twincat,
     evaluate_cam_table,
     generate_csv,
     generate_twincat_st,
@@ -154,6 +156,71 @@ class TestCamEngine(unittest.TestCase):
         csv_pts = generate_csv(tables[0], mode="points", delimiter=",")
         self.assertIn("MOTIONFUNCTYPE_POLYNOM5_MM", csv_pts)
 
+    def test_spline_compiles_to_exact_native_twincat_polynom3_vv(self):
+        for spline_ft, is_per in (
+            ("MOTIONFUNCTYPE_SPLINE_NATURAL", False),
+            ("MOTIONFUNCTYPE_SPLINE_PERIODIC", True),
+        ):
+            tbl = {
+                "name": "SplineCam",
+                "camTableId": 7,
+                "periodic": is_per,
+                "slaveUnit": "mm",
+                "masterVelo": 360.0,
+                "points": [
+                    {"masterPos": 0.0, "slavePos": 0.0, "functionType": spline_ft, "pointType": "MOTIONPOINTTYPE_MOTION"},
+                    {"masterPos": 90.0, "slavePos": 45.0, "functionType": spline_ft, "pointType": "MOTIONPOINTTYPE_MOTION"},
+                    {"masterPos": 210.0, "slavePos": 110.0, "functionType": spline_ft, "pointType": "MOTIONPOINTTYPE_MOTION"},
+                    {"masterPos": 360.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_MOTION"},
+                ],
+            }
+            ev_orig = evaluate_cam_table(tbl, samples=181)
+            self.assertTrue(ev_orig["ok"])
+
+            compiled_pts = compile_points_for_twincat(tbl["points"])
+            for p in compiled_pts[:-1]:
+                self.assertEqual(p["functionType"], "MOTIONFUNCTYPE_POLYNOM3_VV")
+
+            ev_comp = evaluate_cam_table({**tbl, "points": compiled_pts}, samples=181)
+            self.assertTrue(ev_comp["ok"])
+            for s1, s2, v1, v2, a1, a2 in zip(
+                ev_orig["curves"]["s"],
+                ev_comp["curves"]["s"],
+                ev_orig["curves"]["v"],
+                ev_comp["curves"]["v"],
+                ev_orig["curves"]["a"],
+                ev_comp["curves"]["a"],
+            ):
+                self.assertAlmostEqual(s1, s2, places=4)
+                self.assertAlmostEqual(v1, v2, places=3)
+                self.assertAlmostEqual(a1, a2, places=2)
+
+            st_out = generate_twincat_st([tbl], mode="motion_function")["combined_st"]
+            self.assertNotIn("MOTIONFUNCTYPE_SPLINE_", st_out)
+            self.assertIn("MOTIONFUNCTYPE_POLYNOM3_VV", st_out)
+
+    def test_periodic_linear_c0_jump_and_duplicate_id_detection(self):
+        broken_periodic = {
+            "name": "BrokenC0",
+            "camTableId": 1,
+            "periodic": True,
+            "slaveUnit": "mm",
+            "masterVelo": 360.0,
+            "points": [
+                {"masterPos": 0.0, "slavePos": 0.0, "functionType": "MOTIONFUNCTYPE_POLYNOM5_MM", "pointType": "MOTIONPOINTTYPE_REST"},
+                {"masterPos": 360.0, "slavePos": 75.0, "functionType": "MOTIONFUNCTYPE_POLYNOM1", "pointType": "MOTIONPOINTTYPE_REST"},
+            ],
+        }
+        ev = evaluate_cam_table(broken_periodic, samples=61)
+        self.assertTrue(ev["ok"])
+        self.assertFalse(ev["kpi"]["c0"])
+        self.assertTrue(any(i["level"] == "C0-Periodic" for i in ev["continuityIssues"]))
+
+        t1 = get_templates()[0]["table"]
+        t2 = {**get_templates()[1]["table"], "camTableId": t1["camTableId"]}
+        with self.assertRaises(ValueError):
+            generate_twincat_st([t1, t2], mode="motion_function")
+
     def test_http_server_endpoints(self):
         port = find_free_port(18910)
         srv = CamBenchServer(("127.0.0.1", port), CamBenchHandler, auto_exit=False)
@@ -174,6 +241,38 @@ class TestCamEngine(unittest.TestCase):
                 ev = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(ev["ok"])
                 self.assertTrue(ev["results"][0]["kpi"]["c2"])
+
+            # Verify atomic /api/sync/write and /api/sync/load round-trip
+            with tempfile.TemporaryDirectory() as tmpdir:
+                wreq = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sync/write",
+                    data=json.dumps(
+                        {
+                            "folderPath": tmpdir,
+                            "files": {
+                                "manifest.csv": "TableID;Periodic;TableType;FileName;TableName\r\n1;1;22;cam_id_1.csv;Cam1\r\n",
+                                "cam_id_1.csv": "PointIndex;FunctionTypeId;PointTypeId;RelIndexNext;MasterPos;SlavePos;SlaveVelo;SlaveAcc;SlaveJerk\r\n1;1;1;1;0;0;0;0;0\r\n2;1;1;0;360;0;0;0;0\r\n",
+                            },
+                            "meta": {"syncMode": "motion_function", "syncSamples": 361},
+                        }
+                    ).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(wreq, timeout=5) as r:
+                    wres = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(wres["ok"])
+                    self.assertEqual(wres["writtenFiles"], ["cam_id_1.csv", "manifest.csv"])
+
+                lreq = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sync/load",
+                    data=json.dumps({"folderPath": tmpdir}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(lreq, timeout=5) as r:
+                    lres = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(lres["ok"])
+                    self.assertTrue(lres["hasManifest"])
+                    self.assertIn("cam_id_1.csv", lres["files"])
         finally:
             srv.shutdown()
             srv.server_close()

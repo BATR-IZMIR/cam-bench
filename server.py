@@ -6,11 +6,13 @@ export APIs. Automatically shuts down cleanly when the desktop window closes.
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import mimetypes
 import os
 import socket
+import stat
 import sys
 import threading
 import time
@@ -34,6 +36,43 @@ def _static_dir() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS) / "static"  # type: ignore[attr-defined]
     return Path(__file__).resolve().parent / "static"
+
+
+def _atomic_write_text(target: Path, content: str, encoding: str = "utf-8") -> None:
+    """Write text atomically with short retry loop for transient Windows file locks."""
+    tmp = target.with_name(f".tmp_{target.name}_{os.getpid()}_{threading.get_ident()}")
+    last_err: OSError | None = None
+    try:
+        tmp.write_text(content, encoding=encoding)
+        for attempt in range(6):
+            try:
+                if target.exists():
+                    try:
+                        mode = target.stat().st_mode
+                        if not (mode & stat.S_IWRITE):
+                            os.chmod(target, mode | stat.S_IWRITE)
+                    except OSError:
+                        pass
+                os.replace(tmp, target)
+                return
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.06 * (attempt + 1))
+            except OSError as exc:
+                if exc.errno in (errno.EACCES, errno.EBUSY):
+                    last_err = exc
+                    time.sleep(0.06 * (attempt + 1))
+                else:
+                    raise
+        raise PermissionError(
+            f"'{target.name}' dosyasına yazılamadı. Dosya başka bir uygulama (ör. Excel veya TwinCAT) tarafından açık tutuluyor olabilir."
+        ) from last_err
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def find_free_port(preferred: int = 8775) -> int:
@@ -107,7 +146,7 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "product": "CamBench",
-                    "version": "1.0.0",
+                    "version": "1.2.0",
                     "functionTypes": MOTION_FUNCTION_TYPES,
                     "pointTypes": MOTION_POINT_TYPES,
                     "templates": get_templates(),
@@ -213,15 +252,22 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                 target_dir = Path(folder_raw).resolve()
                 target_dir.mkdir(parents=True, exist_ok=True)
                 written = []
-                for fname, content in files.items():
+                # Write cam_id_*.csv files first, then manifest.csv last for atomic consistency
+                ordered_items = sorted(
+                    files.items(),
+                    key=lambda kv: (1 if Path(str(kv[0])).name.lower() == "manifest.csv" else 0, str(kv[0])),
+                )
+                for fname, content in ordered_items:
                     safe_name = Path(str(fname)).name
                     if not safe_name.lower().endswith(".csv"):
                         continue
-                    (target_dir / safe_name).write_text(str(content), encoding="utf-8")
+                    _atomic_write_text(target_dir / safe_name, str(content), encoding="utf-8")
                     written.append(safe_name)
                 if isinstance(meta_obj, dict):
-                    (target_dir / ".cambench-meta.json").write_text(
-                        json.dumps(meta_obj, ensure_ascii=False, indent=2), encoding="utf-8"
+                    _atomic_write_text(
+                        target_dir / ".cambench-meta.json",
+                        json.dumps(meta_obj, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
                     )
                 # Remove stale cam_id_*.csv files not in the new sync batch
                 removed = []

@@ -14,17 +14,17 @@
   "use strict";
 
   const MOTION_FUNCTION_TYPES = {
-    MOTIONFUNCTYPE_POLYNOM1: { id: 1, label: "Polynom 1 (Doğrusal / Senkron)", short: "Poly1 (Linear)", uses_velo: false, uses_acc: false, uses_jerk: false },
+    MOTIONFUNCTYPE_POLYNOM1: { id: 1, label: "Polynom 1 (Doğrusal)", short: "Poly1", uses_velo: false, uses_acc: false, uses_jerk: false },
     MOTIONFUNCTYPE_POLYNOM3: { id: 3, label: "Polynom 3 (Rest-Rest)", short: "Poly3 (R-R)", uses_velo: false, uses_acc: false, uses_jerk: false },
     MOTIONFUNCTYPE_POLYNOM3_VV: { id: 40, label: "Polynom 3 (Velo-Velo)", short: "Poly3 (V-V)", uses_velo: true, uses_acc: false, uses_jerk: false },
     MOTIONFUNCTYPE_POLYNOM5: { id: 5, label: "Polynom 5 (Rest-Rest)", short: "Poly5 (R-R)", uses_velo: false, uses_acc: false, uses_jerk: false },
-    MOTIONFUNCTYPE_POLYNOM5_MM: { id: 15, label: "Polynom 5 (Motion-Motion / Automatic)", short: "Poly5 (Auto)", uses_velo: true, uses_acc: true, uses_jerk: false },
+    MOTIONFUNCTYPE_POLYNOM5_MM: { id: 15, label: "Polynom 5 (Motion-Motion)", short: "Poly5 (M-M)", uses_velo: true, uses_acc: true, uses_jerk: false },
     MOTIONFUNCTYPE_POLYNOM7_MM: { id: 24, label: "Polynom 7 (Motion-Motion + Jerk)", short: "Poly7 (Jerk)", uses_velo: true, uses_acc: true, uses_jerk: true },
-    MOTIONFUNCTYPE_SINUSLINIE: { id: 10, label: "Sinüs Eğrisi (Simple Harmonic)", short: "Sinus", uses_velo: false, uses_acc: false, uses_jerk: false },
+    MOTIONFUNCTYPE_SINUSLINIE: { id: 10, label: "Sinüs Eğrisi (Basit Harmonik)", short: "Sinus", uses_velo: false, uses_acc: false, uses_jerk: false },
     MOTIONFUNCTYPE_MODSINUSLINIE: { id: 11, label: "Modifiye Sinüs (VDI 2143)", short: "ModSin", uses_velo: false, uses_acc: false, uses_jerk: false },
-    MOTIONFUNCTYPE_BESTEHORN: { id: 12, label: "Bestehorn / Modifiye Yamuk (VDI 2143)", short: "Bestehorn", uses_velo: false, uses_acc: false, uses_jerk: false },
-    MOTIONFUNCTYPE_BESCHLTRAPEZ: { id: 13, label: "İvme Yamuğu (Acceleration Trapezoid)", short: "AccTrapez", uses_velo: false, uses_acc: false, uses_jerk: false },
-    MOTIONFUNCTYPE_SPLINE_NATURAL: { id: 101, label: "Kübik Spline (Natural)", short: "Spline (Nat)", uses_velo: false, uses_acc: false, uses_jerk: false },
+    MOTIONFUNCTYPE_BESTEHORN: { id: 12, label: "Bestehorn / Modifiye Yamuk", short: "Bestehorn", uses_velo: false, uses_acc: false, uses_jerk: false },
+    MOTIONFUNCTYPE_BESCHLTRAPEZ: { id: 13, label: "İvme Yamuğu (VDI 2143)", short: "AccTrapez", uses_velo: false, uses_acc: false, uses_jerk: false },
+    MOTIONFUNCTYPE_SPLINE_NATURAL: { id: 101, label: "Kübik Spline (Doğal)", short: "Spline (Nat)", uses_velo: false, uses_acc: false, uses_jerk: false },
     MOTIONFUNCTYPE_SPLINE_PERIODIC: { id: 103, label: "Kübik Spline (Periyodik)", short: "Spline (Per)", uses_velo: false, uses_acc: false, uses_jerk: false },
   };
 
@@ -434,8 +434,18 @@
     }
     if (periodic) {
       const s0 = segBounds[0][0], s1 = segBounds[numSegs - 1][1];
+      const dsWrap = Math.abs(s1[0] - s0[0]);
       const dvWrap = Math.abs(s1[1] - s0[1]) * masterVelo;
       const daWrap = Math.abs(s1[2] - s0[2]) * mv2;
+      if ((table.slaveUnit || "mm") === "mm" && dsWrap > 1e-3) {
+        c0 = false;
+        continuityIssues.push({
+          pointIndex: 1,
+          masterPos: xMin,
+          level: "C0-Periodic",
+          message: `Periyodik doğrusal tabloda başlangıç/bitiş pozisyon farkı Δs=${dsWrap.toFixed(2)} mm`,
+        });
+      }
       if (dvWrap > 1e-3) {
         c1 = false;
         continuityIssues.push({ pointIndex: 1, masterPos: xMin, level: "C1-Periodic", message: `Periyodik geçişte hız sıçraması Δv=${dvWrap.toFixed(2)}` });
@@ -492,9 +502,68 @@
     return out;
   }
 
-  function generateTwinCatSt(tables, mode = "motion_function", equidistantSamples = 360) {
+  function assertUniqueTableIds(tables) {
+    const seen = new Map();
+    for (let i = 0; i < (tables || []).length; i++) {
+      const tbl = tables[i];
+      const id = Math.round(Number(tbl.camTableId ?? i + 1));
+      if (id < 1 || id > 255) {
+        throw new Error(`Geçersiz CamTableID (${id}). TwinCAT NC yalnızca 1..255 aralığını destekler.`);
+      }
+      if (seen.has(id)) {
+        throw new Error(
+          `Çakışan CamTableID (${id}): '${seen.get(id)}' ve '${tbl.name || "Cam" + id}' aynı ID değerini kullanıyor.`
+        );
+      }
+      seen.set(id, tbl.name || `Cam${id}`);
+    }
+  }
+
+  function compilePointsForTwinCat(rawPoints) {
+    const pts = normalizePoints(rawPoints || []).map((p) => ({ ...p }));
+    if (pts.length < 2) return pts;
+    const hasSpline = pts.slice(0, -1).some(
+      (p) => p.functionType === "MOTIONFUNCTYPE_SPLINE_NATURAL" || p.functionType === "MOTIONFUNCTYPE_SPLINE_PERIODIC"
+    );
+    if (!hasSpline) return pts;
+
+    const xs = pts.map((p) => p.masterPos);
+    const ys = pts.map((p) => p.slavePos);
+    const mNat = computeCubicSplineSecondDerivs(xs, ys, false);
+    const mPer = computeCubicSplineSecondDerivs(xs, ys, true);
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ft = pts[i].functionType;
+      if (ft !== "MOTIONFUNCTYPE_SPLINE_NATURAL" && ft !== "MOTIONFUNCTYPE_SPLINE_PERIODIC") continue;
+      const mArr = ft === "MOTIONFUNCTYPE_SPLINE_PERIODIC" ? mPer : mNat;
+      const dx = pts[i + 1].masterPos - pts[i].masterPos;
+      const dy = pts[i + 1].slavePos - pts[i].slavePos;
+      if (dx <= 1e-12) continue;
+      const m0 = mArr[i];
+      const m1 = mArr[i + 1];
+      const v0 = dy / dx - ((2 * m0 + m1) * dx) / 6;
+      const v1 = dy / dx + ((m0 + 2 * m1) * dx) / 6;
+
+      pts[i].functionType = "MOTIONFUNCTYPE_POLYNOM3_VV";
+      pts[i].pointType = "MOTIONPOINTTYPE_MOTION";
+      pts[i].slaveVelo = v0;
+
+      const nextIsLast = i + 1 === pts.length - 1;
+      const nextFt = pts[i + 1].functionType;
+      const nextIsSpline = nextFt === "MOTIONFUNCTYPE_SPLINE_NATURAL" || nextFt === "MOTIONFUNCTYPE_SPLINE_PERIODIC";
+      const nextUsesVelo = !nextIsLast && Boolean(MOTION_FUNCTION_TYPES[nextFt] && MOTION_FUNCTION_TYPES[nextFt].uses_velo);
+      if (nextIsLast || nextIsSpline || !nextUsesVelo) {
+        pts[i + 1].slaveVelo = v1;
+        pts[i + 1].pointType = "MOTIONPOINTTYPE_MOTION";
+      }
+    }
+    return pts;
+  }
+
+  function generateTwinCatSt(tables, mode = "motion_function", equidistantSamples = 361) {
     if (mode !== "motion_function" && mode !== "equidistant") mode = "motion_function";
-    equidistantSamples = Math.max(16, Math.min(2000, Math.round(equidistantSamples)));
+    equidistantSamples = Math.max(16, Math.min(2048, Math.round(equidistantSamples)));
+    if ((tables || []).length > 1) assertUniqueTableIds(tables);
 
     const gvlLines = [
       "(* ============================================================================",
@@ -549,7 +618,7 @@
       const camId = Math.max(1, Math.min(255, Math.round(Number(tbl.camTableId ?? tIdx + 1))));
       const ident = safeIdent(tbl.name || `Cam${camId}`, `Cam${camId}`);
       const periodic = (tbl.periodic ?? true) ? "TRUE" : "FALSE";
-      const pts = normalizePoints(tbl.points || []);
+      const pts = compilePointsForTwinCat(tbl.points || []);
       if (pts.length < 2) return;
 
       const suffix = mode === "motion_function" ? "Points" : "Table";
@@ -1141,8 +1210,6 @@
     "                            15:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
     "                            24:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM7_MM;",
     "                            40:  aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM3_VV;",
-    "                            101: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_NATURAL;",
-    "                            103: aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_SPLINE_PERIODIC;",
     "                        ELSE",
     "                            aPoints[nPointCount].FunctionType := MOTIONFUNCTYPE_POLYNOM5_MM;",
     "                        END_CASE",
@@ -1252,28 +1319,32 @@
   ].join("\n");
 
   const MAIN_SYNC_SNIPPET = [
-    "(* MAIN VAR: *)",
+    "(* MAIN VAR *)",
     "fbCamSync     : FB_SyncCamTablesFromCsv;",
-    "bSyncCams     : BOOL;        (* TRUE yaptığında C:\\CamTables\\ klasöründeki tüm tabloları canlı yükler *)",
-    "bCamsSynced   : BOOL;        (* Eşitleme başarıyla tamamlandı *)",
-    "nSyncedCount  : UINT;        (* Yüklenen toplam cam tablosu sayısı *)",
+    "bSyncCams     : BOOL;        (* TRUE yapıldığında hedef klasördeki cam tablolarını NC belleğine yükler *)",
+    "bCamsSynced   : BOOL;        (* Son eşitleme işlemi tamamlandı bilgisi *)",
+    "nSyncedCount  : UINT;        (* Yüklenen cam tablosu sayısı *)",
     "",
-    "(* MAIN Implementation: *)",
+    "(* MAIN Implementation *)",
     "fbCamSync(",
     "    bExecute    := bSyncCams,",
-    "    sNetId      := '',               (* Lokal IPC: '' | Ağdaki IPC'den kendi PC'ni okumak için PC AMS NetId *)",
+    "    sNetId      := '',               (* Yerel hedef: '' | Uzak IPC: Mühendislik istasyonu AMS NetId *)",
     "    sFolderPath := 'C:\\CamTables\\'",
     ");",
     "",
     "IF fbCamSync.bDone THEN",
+    "    bSyncCams    := FALSE;",
     "    bCamsSynced  := TRUE;",
     "    nSyncedCount := fbCamSync.nSyncedCount;",
+    "ELSIF fbCamSync.bError THEN",
+    "    bSyncCams    := FALSE;",
     "END_IF",
   ].join("\n");
 
-  function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 360) {
+  function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 361) {
     if (mode !== "motion_function" && mode !== "equidistant") mode = "motion_function";
-    equidistantSamples = Math.max(16, Math.min(2048, Math.round(Number(equidistantSamples) || 360)));
+    equidistantSamples = Math.max(16, Math.min(2048, Math.round(Number(equidistantSamples) || 361)));
+    assertUniqueTableIds(tables);
     const tableTypeCode = mode === "equidistant" ? 10 : 22;
 
     const manifestLines = ["TableID;Periodic;TableType;FileName;TableName"];
@@ -1284,7 +1355,7 @@
       const periodic = (tbl.periodic ?? true) ? 1 : 0;
       const safeName = safeIdent(tbl.name || `Cam${camId}`, `Cam${camId}`);
       const fname = `cam_id_${camId}.csv`;
-      const pts = normalizePoints(tbl.points || []);
+      const pts = compilePointsForTwinCat(tbl.points || []);
       if (pts.length < 2) return;
 
       manifestLines.push(`${camId};${periodic};${tableTypeCode};${fname};${safeName}`);
@@ -1396,8 +1467,8 @@
       const m = (metaObj && metaObj.tables && metaObj.tables[String(camId)]) || {};
       let points = [];
 
-      // If Equidistant CSV was synced, prefer lossless sourcePoints from .cambench-meta.json if present
-      if (tableType === 10 && Array.isArray(m.sourcePoints) && m.sourcePoints.length >= 2) {
+      // Prefer lossless sourcePoints from .cambench-meta.json (preserves Spline laws & Equidistant analytical definitions)
+      if (Array.isArray(m.sourcePoints) && m.sourcePoints.length >= 2) {
         points = m.sourcePoints.map((sp) => ({
           masterPos: Number(sp.masterPos ?? 0),
           slavePos: Number(sp.slavePos ?? 0),
@@ -1465,6 +1536,8 @@
   return {
     MOTION_FUNCTION_TYPES,
     MOTION_POINT_TYPES,
+    compilePointsForTwinCat,
+    assertUniqueTableIds,
     evaluateCamTable,
     generateTwinCatSt,
     generateTwinCatXml,
