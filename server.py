@@ -146,7 +146,7 @@ class CamBenchHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "product": "CamBench",
-                    "version": "1.2.0",
+                    "version": "1.2.1",
                     "functionTypes": MOTION_FUNCTION_TYPES,
                     "pointTypes": MOTION_POINT_TYPES,
                     "templates": get_templates(),

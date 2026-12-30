@@ -33,6 +33,7 @@ const state = {
   exportContent: "",
   syncDirHandle: null,
   syncIsLocalhost: false,
+  syncFolderPath: "C:\\CamTables",
   syncMode: "motion_function",
   syncSamples: 361,
   syncStatus: "idle",   // "idle" | "synced" | "dirty"
@@ -259,7 +260,11 @@ async function init() {
 
   state.syncIsLocalhost = location.hostname === "127.0.0.1" || location.hostname === "localhost";
   const savedSyncFolder = localStorage.getItem("cambench_sync_folder");
-  if (savedSyncFolder) $("inpSyncFolder").value = savedSyncFolder;
+  if (savedSyncFolder) {
+    state.syncFolderPath = savedSyncFolder;
+    $("inpSyncFolder").value = savedSyncFolder;
+    $("inpWebSyncFolder").value = savedSyncFolder;
+  }
   const savedSyncMode = localStorage.getItem("cambench_sync_mode");
   if (savedSyncMode === "equidistant" || savedSyncMode === "motion_function") state.syncMode = savedSyncMode;
   const savedSyncSamples = parseInt(localStorage.getItem("cambench_sync_samples") || "361", 10);
@@ -1510,8 +1515,24 @@ function bindCanvasInteractions() {
 // Live CSV Folder Sync
 // ---------------------------------------------------------------------------
 
+function currentSyncFolderPath() {
+  const raw = state.syncIsLocalhost
+    ? $("inpSyncFolder").value.trim()
+    : $("inpWebSyncFolder").value.trim();
+  return raw || state.syncFolderPath || "C:\\CamTables";
+}
+
+function setSyncedFolderPath(folderPath) {
+  const clean = String(folderPath || "").trim() || "C:\\CamTables";
+  state.syncFolderPath = clean;
+  $("inpSyncFolder").value = clean;
+  $("inpWebSyncFolder").value = clean;
+  localStorage.setItem("cambench_sync_folder", clean);
+  refreshSyncDialogFileSummary();
+}
+
 function currentSyncBundle() {
-  return window.CamEngine.generateSyncBundle(state.tables, state.syncMode, state.syncSamples);
+  return window.CamEngine.generateSyncBundle(state.tables, state.syncMode, state.syncSamples, currentSyncFolderPath());
 }
 
 function updateSyncModeUi() {
@@ -1608,9 +1629,8 @@ async function loadFromDesktopFolder(silentIfMissing = false) {
     $("btnResetZoom").hidden = true;
     updateUndoRedoButtons();
 
-    localStorage.setItem("cambench_sync_folder", res.folderPath);
     localStorage.setItem("cambench_sync_configured", "1");
-    $("inpSyncFolder").value = res.folderPath;
+    setSyncedFolderPath(res.folderPath);
     setSyncStatus("synced");
 
     const ids = state.tables.map((t) => t.camTableId).join(", ");
@@ -1636,11 +1656,10 @@ async function syncToDesktopFolder() {
     const ids = state.tables.map((t) => t.camTableId).join(", ");
     const modeTag = state.syncMode === "equidistant" ? `Equidistant ${state.syncSamples}` : "MotionFunction";
     const res = await apiJson("/api/sync/write", { folderPath, files: bundle.files, meta: bundle.meta });
-    localStorage.setItem("cambench_sync_folder", res.folderPath);
     localStorage.setItem("cambench_sync_configured", "1");
     localStorage.setItem("cambench_sync_mode", state.syncMode);
     localStorage.setItem("cambench_sync_samples", String(state.syncSamples));
-    $("inpSyncFolder").value = res.folderPath;
+    setSyncedFolderPath(res.folderPath);
     setSyncStatus("synced");
     const stEl = $("syncStatusTxt");
     stEl.className = "sync-status-txt ok";
@@ -1673,6 +1692,9 @@ async function loadFromWebDirectory(silentIfMissing = false) {
       if (!silentIfMissing) toast(`${state.syncDirHandle.name}/ dizininde geçerli cam tablosu bulunamadı.`, "err");
       return false;
     }
+    if (metaObj && typeof metaObj.folderPath === "string" && metaObj.folderPath.trim()) {
+      setSyncedFolderPath(metaObj.folderPath.replace(/\\+$/, "") || metaObj.folderPath);
+    }
     state.tables = [];
     state.tables = parsed.map((t, i) => cloneTable(t, t.camTableId || i + 1));
     state.activeIdx = 0;
@@ -1703,6 +1725,12 @@ async function pickWebSyncDir() {
     $("btnSyncWebNow").disabled = false;
     $("btnLoadWebSync").disabled = false;
     $("syncStatusTxt").textContent = `Bağlı dizin: ${state.syncDirHandle.name}`;
+    // Update PLC target path to match picked folder name if current path doesn't already end with it
+    const curNorm = currentSyncFolderPath().replace(/[\\/]+$/, "");
+    const curLeaf = curNorm.split(/[\\/]/).pop() || "";
+    if (curLeaf.toLowerCase() !== state.syncDirHandle.name.toLowerCase()) {
+      setSyncedFolderPath(`C:\\${state.syncDirHandle.name}`);
+    }
     const hadExisting = await loadFromWebDirectory(true);
     if (!hadExisting) {
       await syncToWebDirectory();
@@ -1740,6 +1768,7 @@ async function syncToWebDirectory() {
       }
     }
     const ids = state.tables.map((t) => t.camTableId).join(", ");
+    setSyncedFolderPath(currentSyncFolderPath());
     setSyncStatus("synced");
     const stEl = $("syncStatusTxt");
     stEl.className = "sync-status-txt ok";
@@ -1994,6 +2023,15 @@ function bindEvents() {
       markSyncDirty();
       refreshSyncDialogFileSummary();
     }
+  };
+  $("inpSyncFolder").oninput = () => {
+    state.syncFolderPath = $("inpSyncFolder").value.trim() || "C:\\CamTables";
+    refreshSyncDialogFileSummary();
+  };
+  $("inpWebSyncFolder").oninput = () => {
+    state.syncFolderPath = $("inpWebSyncFolder").value.trim() || "C:\\CamTables";
+    localStorage.setItem("cambench_sync_folder", state.syncFolderPath);
+    refreshSyncDialogFileSummary();
   };
   $("btnQuickCsvSync").onclick = quickCsvSync;
   $("btnOpenCsvSyncSettings").onclick = openSyncDialog;

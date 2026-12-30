@@ -934,64 +934,77 @@
   // Live Folder CSV Sync Bundle + TwinCAT 3 FB_SyncCamTablesFromCsv Generator
   // -------------------------------------------------------------------------
 
-  const FB_SYNC_DECL = [
-    "(* ============================================================================",
-    "   CamBench Live CSV Sync — FB_SyncCamTablesFromCsv",
-    "   Add ONCE to your TwinCAT 3 PLC project (requires Tc2_System + Tc2_MC2_Camming).",
-    "   Reads manifest.csv and cam_id_*.csv from sFolderPath (default C:\\CamTables\\)",
-    "   and loads/updates all Cam Tables into NC via MC_CamTableSelect at runtime.",
-    "   ============================================================================ *)",
-    "FUNCTION_BLOCK FB_SyncCamTablesFromCsv",
-    "VAR_INPUT",
-    "    bExecute        : BOOL;                         (* Rising edge triggers full folder sync *)",
-    "    sNetId          : T_AmsNetId := '';             (* '' = local IPC; or engineering PC AMS NetId *)",
-    "    sFolderPath     : T_MaxString := 'C:\\CamTables\\'; (* Folder containing manifest.csv & cam_id_*.csv *)",
-    "END_VAR",
-    "VAR_OUTPUT",
-    "    bDone           : BOOL;",
-    "    bBusy           : BOOL;",
-    "    bError          : BOOL;",
-    "    nErrorId        : UDINT;",
-    "    sErrorMsg       : STRING(120);",
-    "    nSyncedCount    : UINT;                         (* Number of cam tables loaded in last sync *)",
-    "    aLoadedTableIds : ARRAY[1..32] OF MC_CAM_ID;    (* List of loaded CamTableIDs *)",
-    "END_VAR",
-    "VAR",
-    "    nState          : INT := 0;",
-    "    fbTrig          : R_TRIG;",
-    "    fbFileOpen      : FB_FileOpen;",
-    "    fbFileGets      : FB_FileGets;",
-    "    fbFileClose     : FB_FileClose;",
-    "    fbCamSelect     : MC_CamTableSelect;",
-    "    stCamRef        : MC_CAM_REF;",
-    "",
-    "    hFile           : UINT := 0;",
-    "    sFolderNorm     : T_MaxString;",
-    "    sFilePath       : T_MaxString;",
-    "    sLine           : T_MaxString;",
-    "    sWork           : T_MaxString;",
-    "    sField          : STRING(64);",
-    "    nSemiPos        : INT;",
-    "    nLen            : INT;",
-    "    nLineNo         : UINT;",
-    "",
-    "    (* Manifest entries — up to 32 cam tables per folder *)",
-    "    nManifestCount  : UINT := 0;",
-    "    nManifestIdx    : UINT := 0;",
-    "    aManTableId     : ARRAY[1..32] OF MC_CAM_ID;",
-    "    aManPeriodic    : ARRAY[1..32] OF BOOL;",
-    "    aManTableType   : ARRAY[1..32] OF UDINT;        (* 22 = MotionFunction, 10 = Equidistant *)",
-    "    aManFileName    : ARRAY[1..32] OF STRING(80);",
-    "",
-    "    (* Buffers for currently loading cam table *)",
-    "    nPointCount     : UDINT := 0;",
-    "    aPoints         : ARRAY[1..256] OF MC_MotionFunctionPoint;",
-    "    aEquidistant    : ARRAY[1..2048, 1..2] OF LREAL;",
-    "    nFuncId         : UDINT;",
-    "    nPointTypeId    : UDINT;",
-    "    i               : UINT;",
-    "END_VAR",
-  ].join("\n");
+  function normalizePlcFolderPath(rawPath) {
+    let p = String(rawPath || "").trim().replace(/\//g, "\\");
+    if (!p) p = "C:\\CamTables\\";
+    if (!p.endsWith("\\")) p += "\\";
+    return p;
+  }
+
+  function escapeIecString(str) {
+    return String(str).replace(/\$/g, "$$$$").replace(/'/g, "$$'");
+  }
+
+  function buildFbSyncDecl(plcFolderEscaped) {
+    return [
+      "(* ============================================================================",
+      "   CamBench Live CSV Sync — FB_SyncCamTablesFromCsv",
+      "   Add ONCE to your TwinCAT 3 PLC project (requires Tc2_System + Tc2_MC2_Camming).",
+      `   Reads manifest.csv and cam_id_*.csv from sFolderPath (default ${plcFolderEscaped})`,
+      "   and loads/updates all Cam Tables into NC via MC_CamTableSelect at runtime.",
+      "   ============================================================================ *)",
+      "FUNCTION_BLOCK FB_SyncCamTablesFromCsv",
+      "VAR_INPUT",
+      "    bExecute        : BOOL;                         (* Rising edge triggers full folder sync *)",
+      "    sNetId          : T_AmsNetId := '';             (* '' = local IPC; or engineering PC AMS NetId *)",
+      `    sFolderPath     : T_MaxString := '${plcFolderEscaped}'; (* Folder containing manifest.csv & cam_id_*.csv *)`,
+      "END_VAR",
+      "VAR_OUTPUT",
+      "    bDone           : BOOL;",
+      "    bBusy           : BOOL;",
+      "    bError          : BOOL;",
+      "    nErrorId        : UDINT;",
+      "    sErrorMsg       : STRING(120);",
+      "    nSyncedCount    : UINT;                         (* Number of cam tables loaded in last sync *)",
+      "    aLoadedTableIds : ARRAY[1..32] OF MC_CAM_ID;    (* List of loaded CamTableIDs *)",
+      "END_VAR",
+      "VAR",
+      "    nState          : INT := 0;",
+      "    fbTrig          : R_TRIG;",
+      "    fbFileOpen      : FB_FileOpen;",
+      "    fbFileGets      : FB_FileGets;",
+      "    fbFileClose     : FB_FileClose;",
+      "    fbCamSelect     : MC_CamTableSelect;",
+      "    stCamRef        : MC_CAM_REF;",
+      "",
+      "    hFile           : UINT := 0;",
+      "    sFolderNorm     : T_MaxString;",
+      "    sFilePath       : T_MaxString;",
+      "    sLine           : T_MaxString;",
+      "    sWork           : T_MaxString;",
+      "    sField          : STRING(64);",
+      "    nSemiPos        : INT;",
+      "    nLen            : INT;",
+      "    nLineNo         : UINT;",
+      "",
+      "    (* Manifest entries — up to 32 cam tables per folder *)",
+      "    nManifestCount  : UINT := 0;",
+      "    nManifestIdx    : UINT := 0;",
+      "    aManTableId     : ARRAY[1..32] OF MC_CAM_ID;",
+      "    aManPeriodic    : ARRAY[1..32] OF BOOL;",
+      "    aManTableType   : ARRAY[1..32] OF UDINT;        (* 22 = MotionFunction, 10 = Equidistant *)",
+      "    aManFileName    : ARRAY[1..32] OF STRING(80);",
+      "",
+      "    (* Buffers for currently loading cam table *)",
+      "    nPointCount     : UDINT := 0;",
+      "    aPoints         : ARRAY[1..256] OF MC_MotionFunctionPoint;",
+      "    aEquidistant    : ARRAY[1..2048, 1..2] OF LREAL;",
+      "    nFuncId         : UDINT;",
+      "    nPointTypeId    : UDINT;",
+      "    i               : UINT;",
+      "END_VAR",
+    ].join("\n");
+  }
 
   const FB_SYNC_BODY = [
     "fbTrig(CLK := bExecute);",
@@ -1318,33 +1331,39 @@
     "END_CASE",
   ].join("\n");
 
-  const MAIN_SYNC_SNIPPET = [
-    "(* MAIN VAR *)",
-    "fbCamSync     : FB_SyncCamTablesFromCsv;",
-    "bSyncCams     : BOOL;        (* TRUE yapıldığında hedef klasördeki cam tablolarını NC belleğine yükler *)",
-    "bCamsSynced   : BOOL;        (* Son eşitleme işlemi tamamlandı bilgisi *)",
-    "nSyncedCount  : UINT;        (* Yüklenen cam tablosu sayısı *)",
-    "",
-    "(* MAIN Implementation *)",
-    "fbCamSync(",
-    "    bExecute    := bSyncCams,",
-    "    sNetId      := '',               (* Yerel hedef: '' | Uzak IPC: Mühendislik istasyonu AMS NetId *)",
-    "    sFolderPath := 'C:\\CamTables\\'",
-    ");",
-    "",
-    "IF fbCamSync.bDone THEN",
-    "    bSyncCams    := FALSE;",
-    "    bCamsSynced  := TRUE;",
-    "    nSyncedCount := fbCamSync.nSyncedCount;",
-    "ELSIF fbCamSync.bError THEN",
-    "    bSyncCams    := FALSE;",
-    "END_IF",
-  ].join("\n");
+  function buildMainSyncSnippet(plcFolderEscaped) {
+    return [
+      "(* MAIN VAR *)",
+      "fbCamSync     : FB_SyncCamTablesFromCsv;",
+      "bSyncCams     : BOOL;        (* TRUE yapıldığında hedef klasördeki cam tablolarını NC belleğine yükler *)",
+      "bCamsSynced   : BOOL;        (* Son eşitleme işlemi tamamlandı bilgisi *)",
+      "nSyncedCount  : UINT;        (* Yüklenen cam tablosu sayısı *)",
+      "",
+      "(* MAIN Implementation *)",
+      "fbCamSync(",
+      "    bExecute    := bSyncCams,",
+      "    sNetId      := '',               (* Yerel hedef: '' | Uzak IPC: Mühendislik istasyonu AMS NetId *)",
+      `    sFolderPath := '${plcFolderEscaped}'`,
+      ");",
+      "",
+      "IF fbCamSync.bDone THEN",
+      "    bSyncCams    := FALSE;",
+      "    bCamsSynced  := TRUE;",
+      "    nSyncedCount := fbCamSync.nSyncedCount;",
+      "ELSIF fbCamSync.bError THEN",
+      "    bSyncCams    := FALSE;",
+      "END_IF",
+    ].join("\n");
+  }
 
-  function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 361) {
+  function generateSyncBundle(tables, mode = "motion_function", equidistantSamples = 361, folderPath = "C:\\CamTables\\") {
     if (mode !== "motion_function" && mode !== "equidistant") mode = "motion_function";
     equidistantSamples = Math.max(16, Math.min(2048, Math.round(Number(equidistantSamples) || 361)));
     assertUniqueTableIds(tables);
+    const normFolder = normalizePlcFolderPath(folderPath);
+    const escapedFolder = escapeIecString(normFolder);
+    const fbDecl = buildFbSyncDecl(escapedFolder);
+    const mainSnippet = buildMainSyncSnippet(escapedFolder);
     const tableTypeCode = mode === "equidistant" ? 10 : 22;
 
     const manifestLines = ["TableID;Periodic;TableType;FileName;TableName"];
@@ -1400,14 +1419,14 @@
       `<?xml version="1.0" encoding="utf-8"?>\n` +
       `<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.0">\n` +
       `  <POU Name="FB_SyncCamTablesFromCsv" Id="${makeGuid()}" SpecialFunc="None">\n` +
-      `    <Declaration><![CDATA[${FB_SYNC_DECL}]]></Declaration>\n` +
+      `    <Declaration><![CDATA[${fbDecl}]]></Declaration>\n` +
       `    <Implementation>\n` +
       `      <ST><![CDATA[${FB_SYNC_BODY}]]></ST>\n` +
       `    </Implementation>\n` +
       `  </POU>\n` +
       `</TcPlcObject>\n`;
 
-    const meta = { syncMode: mode, syncSamples: equidistantSamples, tables: {} };
+    const meta = { syncMode: mode, syncSamples: equidistantSamples, folderPath: normFolder, tables: {} };
     tables.forEach((tbl, idx) => {
       const camId = Math.max(1, Math.min(255, Math.round(Number(tbl.camTableId ?? idx + 1))));
       meta.tables[String(camId)] = {
@@ -1428,11 +1447,12 @@
       meta,
       mode,
       equidistantSamples,
-      fbDecl: FB_SYNC_DECL,
+      folderPath: normFolder,
+      fbDecl,
       fbBody: FB_SYNC_BODY,
-      fbSt: FB_SYNC_DECL + "\n\n" + FB_SYNC_BODY + "\n",
+      fbSt: fbDecl + "\n\n" + FB_SYNC_BODY + "\n",
       fbPouXml,
-      mainSnippet: MAIN_SYNC_SNIPPET,
+      mainSnippet,
     };
   }
 
