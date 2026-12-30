@@ -777,12 +777,17 @@ html, body {
 }
 
 /* Toasts (top-layer popover so toasts stay visible above <dialog> modals) */
+[popover].toast-container,
 .toast-container {
   position: fixed;
+  top: auto;
+  left: auto;
+  right: 14px;
+  bottom: 14px;
   inset: auto 14px 14px auto;
   margin: 0;
   padding: 0;
-  border: none;
+  border: 0;
   background: transparent;
   overflow: visible;
   display: flex;
@@ -791,7 +796,7 @@ html, body {
   z-index: 9999;
   pointer-events: none;
 }
-.toast-container:not(:popover-open) {
+[popover].toast-container:not(:popover-open) {
   display: none;
 }
 .toast {
